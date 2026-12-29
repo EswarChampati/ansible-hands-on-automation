@@ -1,4 +1,4 @@
-# Ansible Training and Infrastructure Automation
+# Ansible Hands on and Infrastructure Automation
 
 ## 1. Project Overview
 
