@@ -18,7 +18,7 @@ The use cases demonstrate system administration, configuration management, packa
 ## 2. Repository Structure
 
 ```text
-ansible-training/
+ansible-folder/
 ├── common/
 │   └── snow.yml
 │
