@@ -1,0 +1,4 @@
+"{
+    'RbaStatusCode': '{{ status_code  | default(0)}}'
+    'RbaStatusMessage': '{{ iautomate_success }}'
+}"

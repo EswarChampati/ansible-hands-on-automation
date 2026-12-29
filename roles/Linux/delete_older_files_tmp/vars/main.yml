@@ -1,0 +1,6 @@
+---
+# vars file for delete_older_files_tmp
+ file_names:
+   - "file1.txt"
+   - "file2.txt"
+   - "file3.txt"

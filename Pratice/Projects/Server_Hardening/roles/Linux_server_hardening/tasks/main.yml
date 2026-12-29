@@ -1,0 +1,94 @@
+---
+# tasks file for linux_server_hardening
+
+- block: 
+    - name: include task of complience percentage check after redemption
+      ansible.builtin.include_tasks: 
+        file: './compliance_percentage.yml'
+
+    - name: Save Pre-Remediation Score
+      ansible.builtin.set_fact:
+        pre_remediation_score: "{{ compilance_percentage }}"
+
+    - name: Save pre compliance results
+      ansible.builtin.set_fact: 
+         pre_compliance_results: "{{compliance_results}}"
+
+    - block: 
+        - name: Update to snow that VM is Already compliant
+          ansible.builtin.include_tasks: 
+              file: './../../../common/snow.yml'
+              apply:
+                 delegate_to: localhost
+          vars: 
+            snow_notes: "VM is already Compliant"
+
+        - meta: end_play
+      when: (pre_remediation_score | int) == 100
+
+    - block: 
+        - name: Update the minimum password length
+          ansible.builtin.lineinfile:
+            path: '/etc/login.defs'
+            line: 'PASS_MIN_LEN  {{minimum_pass_length}}'
+            state: present
+            regexp: '^PASS_MIN_LEN'
+          when: not compliance_results[0]
+
+        - name: Update the maximun number of days password expiry 
+          ansible.builtin.lineinfile:
+            path: '/etc/login.defs'
+            line: 'PASS_MAX_DAYS  {{maximum_pass_expiry}}'
+            state: present
+            regexp: '^PASS_MAX_DAYS'
+          when: not compliance_results[1]
+
+        - name: Update the Password class
+          ansible.builtin.lineinfile:
+            path: '/etc/security/pwquality.conf'
+            line:  'minclass = {{password_class}}'
+            state: present
+          when: not compliance_results[2]
+
+        - name: Update the Max repeat character in password 
+          ansible.builtin.lineinfile: 
+            path: '/etc/security/pwquality.conf'
+            line:  'maxrepeat = {{password_max_repeat}}'
+            state: present
+          when: not compliance_results[3]
+      become: yes
+
+
+
+    - name: include task of complience percentage check after redemption
+      ansible.builtin.include_tasks: 
+        file: './compliance_percentage.yml'
+
+    - name: Save Post-Remediation Score
+      ansible.builtin.set_fact:
+        post_remediation_score: "{{ compilance_percentage }}"
+
+    - name: Save post compliance results
+      ansible.builtin.set_fact: 
+        post_compliance_results: "{{compliance_results}}"
+
+    - set_fact: 
+         file_name: "/tmp/compliance_{{ inventory_hostname }}_{{ ansible_date_time.date }}.ext"
+
+    - name: copy templete on the control node
+      ansible.builtin.template:
+          src: "./../templates/compliance_report_{{report_format | lower}}.j2"
+          dest: "{{file_name}}"
+      delegate_to: localhost
+    
+    - name: Update to snow that file copied successfully
+      ansible.builtin.include_tasks:
+          file: "./../../../../../common/snow.yml"
+          apply: 
+             delegate_to: localhost
+      vars: 
+         snow_notes: "Successfully redemption done and file is created at {{file_name}}"
+
+  rescue: 
+      - debug: 
+          msg: "{{ansible_failed_result.msg}}"

@@ -1,0 +1,50 @@
+---
+
+# - debug: 
+#      msg: "{{ ansible_mounts }}"
+
+
+# ansible_mounts:
+#   - mount: /
+#     device: /dev/mapper/rhel-root
+#     fstype: xfs
+#     size_total: 53687091200
+#     size_available: 21474836480
+#     size_used: 32212254720
+#     block_size: 4096
+#     options: rw,relatime
+#   - mount: /boot
+#     device: /dev/sda1
+#     fstype: ext4
+#     size_total: 1073741824
+#     size_available: 524288000
+#     size_used: 549453824
+
+
+- name: Initialize the storage info list
+  ansible.builtin.set_fact:
+    storage_report_lines: []
+
+- name: Populate Storage Info List with Percentage
+  ansible.builtin.set_fact:
+    storage_report_lines: >-
+      {{ storage_report_lines + [
+        item.mount ~ " | Total: " ~ (item.size_total / 1024 / 1024 / 1024) | round(2) ~ 
+        "GB | Avail: " ~ (item.size_available / 1024 / 1024 / 1024) | round(2) ~ 
+        "GB (" ~ ((item.size_available / item.size_total) * 100) | round(1) ~ "% Free)"
+      ] }}
+  loop: "{{ ansible_mounts }}"
+  
+    
+- name: Append Storage Audit to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |-
+      2. MOUNTPOINTS & DISK SPACE:
+        - Total Mountpoints Found: {{ ansible_mounts | length }}
+        {% for line in storage_report_lines %}
+        - {{ line }}
+        {% endfor %}
+  delegate_to: localhost
+

@@ -1,0 +1,54 @@
+  - name: Check the files whose age is more than 30 days 
+    ansible.builtin.find: 
+        paths: '{{dir_path}}'
+        age: 30d
+        age_stamp: mtime
+        # recurse: yes
+    register: old_files_result
+
+  - ansible.builtin.set_fact: 
+        old_files: '{{old_files_result.files}}'
+  # - debug:
+  #     var: old_files
+
+  - name: Get all the files names which are older than 30 days 
+    ansible.builtin.set_fact: 
+      list_of_old_files: "{{ list_of_old_files | default([]) + [file_detail.path ] }}"
+    loop: "{{old_files}}"
+    loop_control:
+      loop_var: file_detail
+    
+  # - debug:
+  #     var: list_of_old_files
+
+
+  - name: compress list of files into one archive
+    community.general.archive: 
+        path: '{{ list_of_old_files}}'
+        dest: '/tmp/logs_backup.tar.gz'
+        format: gz
+        remove: false
+        # remove: true
+    become: true 
+
+  # - debug: 
+  #     msg: Succesffuly created the archive
+  
+  - name: Delete the archive files hwich are older than 60 days 
+    ansible.builtin.find: 
+        paths: '/tmp'
+        age: 60d 
+        patterns: "*.gz"
+
+    register: archives_to_delete
+
+  # - debug: 
+  #    var: archives_to_delete.files
+
+  - name: Delete the older archive files 
+    ansible.builtin.file: 
+      path: "{{archive_file.path}}"
+      state: absent
+    loop: "{{archives_to_delete.files}}"
+    loop_control: 
+      loop_var: archive_file

@@ -1,0 +1,24 @@
+all: 
+   children: 
+      Linux: 
+         hosts: 
+            Linux_VM0:
+              ansible_user: ansible
+              ansible_host: ***.***.202.8
+            Linux_VM1: 
+              ansible_user: ansible
+              ansible_host: ***.***.202.10
+            Linux_VM2: 
+              ansible_host: ***.***.202.12
+              ansible_user: ansible
+      
+      Windows: 
+        hosts: 
+          Windows_VM1: 
+             ansible_connection: winrm
+             ansible_user: Administrator
+             ansible_password: '{{windows_admin_pass}}'
+             ansible_winrm_transport: ntlm 
+             ansible_winrm_server_certs_validation: ignore
+             ansible_port: 5985
+             ansible_host: ***.***.202.14

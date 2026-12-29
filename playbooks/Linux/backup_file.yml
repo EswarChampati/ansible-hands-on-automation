@@ -1,0 +1,244 @@
+--- 
+
+#######################################################################
+# USE CASE NAME:
+# Automated Linux SSH Configuration File Backup to Ansible Control
+# Node with ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the backup of the SSH server configuration
+# file (/etc/ssh/sshd_config) from a target Linux server to the
+# Ansible control node.
+#
+# It validates the destination path, checks SSH connectivity,
+# retrieves the configuration file using the Ansible fetch module,
+# and directly updates ServiceNow worknotes with the backup execution
+# status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Linux server through the
+#      'Target_Host' inventory group.
+#    - Defines the source file as /etc/ssh/sshd_config.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. DESTINATION PATH VALIDATION:
+#    - Receives the backup destination directory through dest_path.
+#    - Checks whether dest_path is defined.
+#    - Validates that the destination path is not empty.
+#    - Stops execution if the destination path is not provided properly.
+#
+# 3. LINUX SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Linux server.
+#    - Uses wait_for_connection to validate SSH connectivity.
+#    - Initial delay: 3 seconds.
+#    - Connection timeout: 30 seconds.
+#
+# 4. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the target hostname and connection
+#      failure information.
+#    - Explicitly fails the playbook execution.
+#
+# 5. CONFIGURATION FILE BACKUP:
+#    - Retrieves /etc/ssh/sshd_config from the managed Linux server.
+#    - Uses the ansible.builtin.fetch module.
+#    - Copies the file from the managed node to the Ansible
+#      control node.
+#    - Uses dest_path as the destination directory.
+#    - Uses flat: yes to store the file directly in the destination
+#      directory without creating hostname-based subdirectories.
+#    - Uses become: yes to obtain the required privileges to read
+#      the SSH configuration file.
+#
+# 6. SUCCESS HANDLING:
+#    - Registers the fetch operation result in sainath.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with:
+#        * Source configuration file path.
+#        * Target Linux hostname.
+#        * Backup destination path on the control node.
+#
+# 7. FAILURE HANDLING:
+#    - Executes the rescue block if the backup operation or a task
+#      inside the backup block fails.
+#    - Updates ServiceNow with the backup failure information.
+#    - Includes ansible_failed_result.msg in the worknotes.
+#
+# 8. CLEANUP:
+#    - Executes the always block regardless of backup success
+#      or failure.
+#    - Deletes the copied sshd_config file from the control node.
+#    - Uses delegate_to: localhost.
+#    - Uses become: false for local cleanup.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. dest_path:
+#    - Destination directory on the Ansible control node.
+#    - Used to store the fetched SSH configuration backup.
+#    - Received through the AWX survey input.
+#
+# 2. Target Linux Server:
+#    - Defined through the 'Target_Host' inventory group.
+#    - Identifies the Linux server from which the file is backed up.
+#
+# 3. Linux Connection Configuration:
+#    - SSH connectivity details supplied through inventory
+#      or Ansible connection variables.
+#    - Privilege escalation required to read the SSH configuration.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# path:
+#    - Defines the source SSH configuration file.
+#    - Value: /etc/ssh/sshd_config
+#
+# dest_path:
+#    - Stores the destination directory on the control node.
+#
+# sainath:
+#    - Registers the result of the fetch operation.
+#
+# inventory_hostname:
+#    - Identifies the target Linux server.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains the backup success or failure notification.
+#    - Passed to the common ServiceNow task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - SSH configuration file fetched from the target Linux server.
+#    - Backup temporarily stored on the Ansible control node.
+#    - Backup success notification posted to ServiceNow worknotes.
+#
+# FAILURE:
+#    - Linux connectivity failure notification.
+#    - File backup failure notification with the error reason.
+#
+# CLEANUP:
+#    - Fetched sshd_config file deleted from the control node.
+#    - Backup file is not retained after playbook execution.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends backup success or failure information.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Linux
+# - Connectivity      : SSH
+# - File Retrieval    : ansible.builtin.fetch
+# - Privilege Escalation: become
+# - Connectivity Test : wait_for_connection
+# - Input Validation  : ansible.builtin.assert
+# - File Cleanup      : ansible.builtin.file
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+    - name:  backs up /etc/ssh/sshd_config files from Linux servers. 
+      # hosts: Linux_vm1
+      hosts: Target_Host
+      gather_facts: no 
+      vars: 
+         path:  '/etc/ssh/sshd_config'
+      vars_files:
+       - ../../group_vars/all.yml
+       - ../../group_vars/secrets.yml
+
+      tasks: 
+
+        - name: Check the dest_path is mentioned or not 
+          ansible.builtin.assert: 
+             that:  
+                - dest_path is defined 
+                - dest_path | trim | length > 0 
+             fail_msg: "dest_path is not defined properly"
+             success_msg: "dest_path passed the test"
+
+        - block:
+            - name: wait until the connetion happens 
+              ansible.builtin.wait_for_connection: 
+                delay: 3
+                timeout: 30
+
+          rescue: 
+            - name: update to snow that connetion failed 
+              ansible.builtin.include_tasks: 
+                file: '{{snow_path}}'
+                apply: 
+                  delegate_to: localhost
+                  become: false
+              vars: 
+                snow_notes: "Connection failed with the {{inventory_hostname}}"
+              
+
+
+            - name: Fail te play cause cant able to reach server 
+              ansible.builtin.fail: 
+                  msg: "Failing cause we cant able to reach"
+          
+        - block: 
+           - name: Fetch the control node to manage node
+             ansible.builtin.fetch: 
+                src: '/etc/ssh/sshd_config'
+                dest: "{{dest_path}}/"
+                flat: yes
+             register: sainath
+             become: yes
+
+           - name: update to snow that fetch the backup file from manage to control node
+             ansible.builtin.include_tasks: 
+                 file: '{{snow_path}}'
+                 apply: 
+                   delegate_to: localhost
+                   become: false 
+             vars: 
+               snow_notes: "Successfully backup from the {{path}} of host {{inventory_hostname}} to  {{dest_path}} of localhost"
+
+          rescue: 
+            - name: update to snow that failed to fetch the backup file 
+              ansible.builtin.include_tasks: 
+                 file: '{{snow_path}}'
+                 apply: 
+                   delegate_to: localhost
+                   become: false 
+              vars: 
+                 snow_notes: "failed to fetch the backup file from manage to control node {{ansible_failed_result.msg}}"
+          
+          always:
+             - name: delete the copied file 
+               ansible.builtin.file: 
+                   path: '{{dest_path}}/sshd_config'
+                   state: absent
+               become: false
+               delegate_to: localhost

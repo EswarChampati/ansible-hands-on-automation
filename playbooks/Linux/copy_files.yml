@@ -1,0 +1,207 @@
+---
+
+#######################################################################
+# USE CASE NAME:
+# Automated Linux Log Directory Copy from /var/log to /tmp with
+# ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the copying of files and directories from
+# the /var/log directory to a specified destination directory under
+# /tmp on a target Linux server.
+#
+# It validates the destination directory input, copies the contents
+# of /var/log to the requested location using the Ansible copy module,
+# and directly updates ServiceNow worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Linux server through the
+#      'Target_Host' inventory group.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. DESTINATION PATH VALIDATION:
+#    - Receives the destination directory name through path.
+#    - Checks whether path is defined.
+#    - Validates that the supplied path is not empty.
+#    - Stops execution if the destination path is not provided properly.
+#
+# 3. SOURCE AND DESTINATION IDENTIFICATION:
+#    - Source directory: /var/log/
+#    - Destination directory: /tmp/{{path}}
+#    - Copies files and directories within the same managed Linux
+#      server.
+#
+# 4. FILE COPYING:
+#    - Uses the ansible.builtin.copy module.
+#    - Copies the contents of /var/log/ to /tmp/{{path}}.
+#    - Uses remote_src: yes because the source files already exist
+#      on the managed Linux server.
+#    - Uses become: yes to obtain the required permissions for
+#      accessing the source directory and creating destination files.
+#
+# 5. SUCCESS HANDLING:
+#    - Executes the ServiceNow notification task after successful
+#      file copying.
+#    - Delegates the ServiceNow API operation to localhost.
+#    - Updates ServiceNow worknotes with the source and destination
+#      directory paths.
+#
+# 6. FAILURE HANDLING:
+#    - Executes the rescue block if a task inside the copying block
+#      fails.
+#    - Updates ServiceNow with the file-copying failure notification.
+#    - Explicitly fails the playbook execution.
+#
+# 7. CLEANUP:
+#    - Executes the always block regardless of success or failure.
+#    - Removes the destination directory /tmp/{{path}}.
+#    - Uses the Ansible file module with state: absent.
+#    - Executes cleanup with privilege escalation enabled.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. path:
+#    - Destination directory name under /tmp.
+#    - Received through the AWX survey input.
+#    - Used to construct the destination path.
+#    - Example: log_backup
+#    - Final destination: /tmp/log_backup
+#
+# 2. Target Linux Server:
+#    - Defined through the 'Target_Host' inventory group.
+#    - Identifies the server from which files are copied.
+#
+# 3. Linux Connection Configuration:
+#    - SSH connectivity details supplied through inventory
+#      or Ansible connection variables.
+#    - Privilege escalation is required for file operations.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# path:
+#    - Stores the destination directory name.
+#
+# source_path:
+#    - Source directory is currently hardcoded as /var/log/.
+#
+# destination_path:
+#    - Constructed using /tmp/{{path}}.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains file-copying success or failure information.
+#    - Passed to the common ServiceNow task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - Contents of /var/log copied to /tmp/{{path}}.
+#    - Success notification posted to ServiceNow worknotes.
+#
+# FAILURE:
+#    - File-copying failure notification posted to ServiceNow.
+#    - Playbook execution explicitly fails after the rescue block.
+#
+# CLEANUP:
+#    - Destination directory /tmp/{{path}} removed after execution.
+#    - Copied files are not retained after playbook completion.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends file-copying success or failure information.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Linux
+# - Connectivity      : SSH
+# - File Operations   : ansible.builtin.copy
+# - Remote Source     : remote_src: yes
+# - Privilege Escalation: become
+# - Input Validation  : ansible.builtin.assert
+# - Cleanup           : ansible.builtin.file
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+- name: Copy the files from the /var/log to /tmp/ 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: false
+
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+
+  tasks: 
+   - name: Check the path wheather to copy is mentioned or not 
+     ansible.builtin.assert: 
+        that: 
+          - path is defined
+          - path | length > 0 
+        fail_msg: "path where we need to copy need to be defined properly"
+        success_msg: "Path is defined"
+
+   - block: 
+      - name: copy the files from the give directory to specific directory
+        ansible.builtin.copy: 
+            src: "/var/log/"
+            dest: "/tmp/{{path}}"
+            remote_src: yes
+        become: yes
+      
+     
+      - name: update to Snow that Copy from the directories works fine
+        ansible.builtin.include_tasks: 
+            file: '{{snow_path}}'
+            apply:
+              delegate_to: localhost
+              become: false
+        vars: 
+            snow_notes: "Successfully copied to the /tmp/{{path}} from /var/log"
+ 
+     rescue: 
+       - name: update to the service now that copying fails from the one VM to another VM 
+         ansible.builtin.include_tasks: 
+            file: '{{snow_path}}'
+            apply:
+              delegate_to: localhost
+              become: false
+         vars: 
+            snow_notes: "Failed to copy to the /tmp/{{path}} from /var/log"
+       
+
+       - name: Fail the play cause we cant copy 
+         ansible.builtin.fail: 
+              msg: "Cause we cant able to copy"
+    
+     always:
+      - name: delete the path we created
+        ansible.builtin.file:
+           path: "/tmp/{{path}}"
+           state: absent
+        become: yes

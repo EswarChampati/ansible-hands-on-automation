@@ -1,0 +1,161 @@
+--- 
+- name: Prechecks and add host dynamic 
+  hosts: localhost
+  gather_facts: no 
+  vars_files: 
+    - './../../group_vars/all.yml'
+    - './../../group_vars/vault.yml'
+
+  tasks: 
+    - block: 
+        - name: Check the ip is valid or not 
+          ansible.builtin.assert:
+            that:
+              - ip_addr is defined 
+              - ip_addr | ansible.utils.ipv4
+            fail_msg: "Enter hte Ip address {{ip_addr}} properly"
+            success_msg: "IP address - {{ip_addr}} passed the test "
+          
+        - name: check file_path is defined or not 
+          ansible.builtin.assert: 
+            that: 
+              - file_path is defined 
+              - file_path | trim | length > 0 
+            fail_msg: "file path - {{file_path}} defined properly"
+            success_msg: "file_path - {{file_path}} passed the test"
+        
+        - name: Check file actually exists on the control node
+          ansible.builtin.stat: 
+              path: '{{file_path}}'
+          register: file_status
+
+        - name: Fail if hte file dont exists
+          ansible.builtin.fail: 
+              msg: 
+          when: not file_status.stat.exists
+        
+        - name: add host dynamically
+          ansible.builtin.add_host: 
+              group: 'Linux'
+              name: "{{ip_addr}}"
+
+      rescue: 
+        - debug: 
+            msg: "{{ansible_failed_result.msg}}"
+
+        - name: Update to snow that there is an error 
+          ansible.builtin.include_tasks: 
+            file: './../../common/snow.yml'
+          vars: 
+             snow_notes: "Error - {{ansible_failed_result.msg}}"
+
+- name: Gold Standard configuration for /etc/ssh/sshd_config
+  hosts: Linux
+  gather_facts: no 
+  vars_files: 
+    - './../../group_vars/all.yml'
+    - './../../group_vars/vault.yml'
+  tasks: 
+    - block: 
+        - block: 
+            - name: Check connection is happening or not 
+              ansible.builtin.wait_for_connection: 
+                 delay: 3
+                 timeout: 30
+          rescue:
+            - debug:
+                msg: "{{ansible_failed_result.msg}}"
+            
+            - name: update to snow that connection failed 
+              ansible.builtin.include_tasks: 
+                file: './../../common/snow.yml'
+                apply: 
+                   delegate_to: localhost
+              vars: 
+                snow_notes: "Error while connection"
+
+        - name: Find hte check sum of the file in the control node 
+          ansible.builtin.stat: 
+              path: '{{file_path}}'
+              get_checksum: yes
+              checksum_algorithm: md5 
+          delegate_to: localhost
+          register: control_checksum
+
+        # - debug: 
+        #     msg: "{{control_checksum.stat.checksum}}"
+
+        - name: Find hte check sum of the file in the manage node 
+          ansible.builtin.stat: 
+              path: '/etc/ssh/sshd_config'
+              get_checksum: yes
+              checksum_algorithm: md5 
+          register: manage_checksum
+          become: yes
+          
+        # - debug: 
+        #     msg: "{{manage_checksum.stat.checksum}}"
+
+        - block: 
+            - name: Update to snow that both the file have same content
+              ansible.builtin.include_tasks: 
+                  file: "./../../common/snow.yml"
+                  apply: 
+                      delegate_to: localhost
+              vars: 
+                  snow_notes: "Both are same " 
+
+            - meta: end_play
+          when: manage_checksum.stat.checksum == control_checksum.stat.checksum
+
+       
+        - name: take the back up of the file in the manage node
+          ansible.builtin.copy: 
+                  src: '/etc/ssh/sshd_config'
+                  dest: '/tmp/sshd_config'
+                  remote_src: yes 
+          become: yes
+          
+        - block: 
+            - name: copy the golden sshd_config from the control node to manage node
+              ansible.builtin.copy: 
+                  src: '{{file_path}}'
+                  dest: '/etc/ssh/sshd_config'
+              become: yes
+          rescue: 
+            - debug: 
+                 msg: "{{ansible_failed_result.msg}}"
+              
+            - name:  back up copy to the sshd_config
+              ansible.builtin.copy: 
+                      dest: '/etc/ssh/sshd_config'
+                      src : '/tmp/sshd_config'
+                      remote_src: yes 
+              become: true 
+             
+        - block: 
+            - name: restart the sshd service 
+              ansible.builtin.service:
+                  name: sshd
+                  state: restarted
+          rescue: 
+            - debug: 
+                 msg: "{{ansible_failed_result.msg}}"
+                
+                  
+      rescue: 
+         - debug: 
+            msg: '{{ansible_failed_result.msg}}'
+
+      always: 
+         - ansible.builtin.copy: 
+              src: '/etc/ssh/ssh_tmp_operation'
+              dest: '/etc/ssh/sshd_config'
+              owner: root
+              group: root
+              remote_src: yes
+          
+         - ansible.builtin.service:
+                  name: sshd
+                  state: restarted
+      become: yes

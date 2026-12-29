@@ -1,0 +1,8 @@
+- name: Get Disk Usage
+  ansible.builtin.shell: 
+    cmd: "df -h {{ dir_path }} --output=pcent | tail -n 1 | tr -d ' %'"
+  register: disk_result
+
+- name: Set Clean Fact
+  ansible.builtin.set_fact:
+    current_usage: "{{ disk_result.stdout | trim }}"

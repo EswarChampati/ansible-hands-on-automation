@@ -1,0 +1,12 @@
+---
+# tasks/main.yml
+
+- name: Step 1 - Verify Connectivity
+  ansible.builtin.include_tasks: tasks/check_connectivity.yml
+
+- name: Step 2 - Analyze Disk Usage
+  ansible.builtin.include_tasks: tasks/analyze_disks.yml
+
+- name: Step 3 - Report and Remediate Critical Disks
+  ansible.builtin.include_tasks: tasks/process_remediation.yml
+  when: full_disk | length > 0

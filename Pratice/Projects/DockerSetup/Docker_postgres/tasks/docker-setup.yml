@@ -1,0 +1,84 @@
+    - block: 
+    
+
+        - name: Install dependencies
+          ansible.builtin.apt:
+            update_cache: yes
+            name: "{{ dependecies }}"
+            state: present
+          become: true
+
+        - name: Ensure Keyrings directory exists with the correct permission
+          ansible.builtin.file: 
+              path: /etc/apt/keyrings
+              mode: '0755'
+              state: directory
+            
+        - name: Add the docker public key to the keyrings folder 
+          ansible.builtin.shell: |
+             curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          args:
+             creates: '/etc/apt/keyrings/docker.gpg'
+          become: true
+
+# # 1. Download the key to a temporary location
+#         - name: Download Docker GPG key
+#           ansible.builtin.get_url:
+#             url: https://download.docker.com/linux/ubuntu/gpg
+#             dest: /tmp/docker.gpg
+#             mode: '0644'
+#             force: yes  # Ensure we download a fresh copy
+#           become: true
+
+#         # 2. Convert and move the key (Removing 'creates' so it always fixes the key)
+#         - name: Dearmor Docker GPG key
+#           ansible.builtin.shell: |
+#             cat /tmp/docker.gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg --yes
+#           become: true
+#           # We remove 'creates' so this runs every time to guarantee a valid key.
+#           # The '--yes' flag tells gpg to overwrite without asking.
+
+#         # 3. CRITICAL: Fix permissions
+#         - name: Set permissions on Docker keyring
+#           ansible.builtin.file:
+#             path: /etc/apt/keyrings/docker.gpg
+#             mode: 'a+r'
+#           become: true
+
+        - set_fact: 
+             ubuntu_release_name: "{{ ansible_distribution_release }}"
+
+
+        - name: Add the Docker register to the VM apt repository
+          ansible.builtin.apt_repository: 
+            repo: "deb [arch={{ arch_mapping[ansible_architecture] }} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu {{ ubuntu_release_name }} stable"
+            state: present
+            filename: docker  
+          become: true
+
+        - name: Install the docker and its tools 
+          ansible.builtin.apt:
+            update_cache: yes # to install the docker casue we added in the repository
+            name: "{{docker_requirements}}"
+            state: present 
+          become: true
+
+        - name: add the current user to the docker group to do the previlage esclation for docker specific things 
+          ansible.builtin.user:
+             name: "{{ansible_user}}" 
+             groups: docker
+             append: yes 
+        
+        - name: Reset connection so group changes apply immediately
+          ansible.builtin.meta: reset_connection
+
+
+      rescue: 
+        - name: Error while setup the docker 
+          ansible.builtin.include_tasks: 
+              file: "./../../../../common/snow.yml"
+              apply:
+                 delegate_to: localhost
+          vars:  
+            snow_notes: "Error during docker setup {{ansible_failed_result.msg}}"
+    

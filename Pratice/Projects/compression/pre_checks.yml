@@ -1,0 +1,24 @@
+- name: Check ip address is given or not 
+  ansible.builtin.assert: 
+    that: 
+      - ip_addr is defined 
+      - ip_addr | trim | length > 0 
+      - ip_addr | ansible.utils.ipv4
+    fail_msg: "Failing the play cause ip_addr - {{ip_addr}} is not defined properly"
+    success_msg: "ip_addr - {{ip_addr}} passed the test"
+
+- name: check the path where iles need to compressed is given or not
+  ansible.builtin.assert: 
+    that: 
+      - dir_path is defined 
+      - dir_path | trim | length > 0 
+    fail_msg: "dir_path - {{dir_path}} is not defined properly" 
+    success_msg: "dir_path - {{dir_path}} passed the test"
+
+- name: Check threshold is given or not 
+  ansible.builtin.assert: 
+    that: 
+      - threshold is defined 
+      - threshold | trim | length > 0 
+    fail_msg: "threshold is not defined properly"
+    success_msg: "threshold passed the test"

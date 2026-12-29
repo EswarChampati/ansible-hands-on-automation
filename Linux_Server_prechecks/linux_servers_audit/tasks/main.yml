@@ -1,0 +1,79 @@
+---
+# tasks file for linux_servers_audit
+    - block: 
+        - name: Checking connection is happening or not 
+          tags: [always, prechecks]
+          block:
+            - name: Checking connection
+              ansible.builtin.wait_for_connection: 
+                delay: 2
+                timeout: 30 
+
+            - name: Gather Facts
+              setup:
+              become: true
+
+            - name: Start Host Report Section (Success)
+              ansible.builtin.lineinfile:
+                path: "{{ report_path }}"
+                insertafter: EOF
+                line: |+
+                  ------------------------------------------------------------
+                  HOST DETAIL: {{ inventory_hostname }}
+                  OPERATING SYSTEM: {{ ansible_distribution }} {{ ansible_distribution_version }}
+                  STATUS: SUCCESS - REACHABLE
+                  AUDIT TIME (IST): {{ lookup('pipe', 'TZ=Asia/Kolkata date "+%Y-%m-%d %H:%M:%S"') }}
+              delegate_to: localhost
+
+
+        - name: Core Audit Section
+          tags: [prechecks]
+          block:
+            - name: Run Local Users Audit
+              ansible.builtin.import_tasks: './users_audit.yml'
+              tags: [users]
+
+            - name: Run Storage Audit
+              ansible.builtin.import_tasks: './storage_audit.yml'
+              tags: [storage]
+                  
+            - name: Run Volume group Audit
+              ansible.builtin.import_tasks: './vg_audit.yml'
+              tags: [vgs]
+
+            - name: Run Reboot Audit
+              ansible.builtin.import_tasks: './reboot_audit.yml'
+              tags: [reboot]
+
+            - name: Run Services Audit
+              ansible.builtin.import_tasks: './services_audit.yml'
+              tags: [services]
+
+            - name: Run Utilization Audit
+              ansible.builtin.import_tasks: './utilization_audit.yml'
+              tags: [utilization, performance]
+
+        - name: End Host Report Section
+          ansible.builtin.lineinfile:
+            path: "{{ report_path }}"
+            insertafter: EOF
+            line: |
+                ------------------------------------------------------------
+          delegate_to: localhost
+          tags: [always, prechecks]
+
+    
+      rescue: 
+        - name: Append Connectivity Failure Report
+          ansible.builtin.lineinfile:
+            path: "{{ report_path }}"
+            insertafter: EOF
+            line: |
+              ------------------------------------------------------------
+              HOST DETAIL: {{ inventory_hostname }}
+              Status: FAILED - UNREACHABLE
+              Audit Time (IST): {{ lookup('pipe', 'TZ=Asia/Kolkata date "+%Y-%m-%d %H:%M:%S"') }}
+              Notice: Skipping audit as host is not responding on port 22.
+              ------------------------------------------------------------
+          delegate_to: localhost
+          tags: [always, prechecks]

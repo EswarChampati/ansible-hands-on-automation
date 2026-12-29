@@ -1,0 +1,39 @@
+---
+- name: Gather Facts
+  setup:
+  become: true
+
+- name: Initialize the Empty list
+  ansible.builtin.set_fact:
+    full_disk: []
+
+- name: Populate Full Disk List
+  ansible.builtin.set_fact:
+    full_disk: "{{ full_disk + [item] }}"
+  loop: "{{ ansible_mounts }}"
+  when:
+    - item.size_total > 0
+    - item.size_available < (item.size_total * 0.1)
+
+- name: Debug Critical Disks
+  debug:
+    var: full_disk
+
+
+- block:
+    - name: Log Healthy Status
+      ansible.builtin.debug:
+        msg: "System Healthy. No disks > 90% full."
+
+    - name: Update SNOW (Healthy System)
+      ansible.builtin.include_tasks:
+        file: '../../../../common/snow.yml'
+        apply:
+          delegate_to: localhost
+      vars:
+        snow_notes: "{{ lookup('template', 'snow_things.yml') }}"
+        status_code: 1
+        iautomate_success: "Health Check Passed. No critical storage usage."
+
+    - meta: end_play
+  when: full_disk | length == 0

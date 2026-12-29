@@ -1,0 +1,7 @@
+---
+
+- name: Orchestrate - Step 1 validation and Discovery
+  import_playbook: 01_validate_and_discover.yml
+
+- name: Orchestrate - Step 2 Apply hardening
+  import_playbook: 02_apply_hardening.yml

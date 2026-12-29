@@ -1,0 +1,46 @@
+- name: Check ip address is ip4 or not and add host 
+  gather_facts: false
+  hosts: localhost
+  vars_files: 
+    - '../../group_vars/all.yml'
+    - './../../group_vars/vault.yml'
+  tasks: 
+    - block: 
+        - name: Check ip is in the ip4 format or not 
+          ansible.builtin.assert:
+              that:
+                 - ip_addr is match('^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$')
+              fail_msg: "ip address - {{ip_addr}} should be in the IP4 format"
+              success_msg: "ip address passed the test"
+          
+      rescue: 
+        - name: Update the snow regrading hte error 
+          ansible.builtin.include_tasks: 
+            file: './../../common/snow.yml'
+          vars: 
+            snow_notes: "{{ansible_failed_result.msg}}"
+         
+        - meta: end_play
+
+    - name: Add host dynamically 
+      ansible.builtin.add_host: 
+        ansible_user: ansible
+        name: "{{ip_addr}}"
+        group: dynamic_VM
+
+
+- name: Docker set up and postgres container 
+  hosts: dynamic_VM
+  gather_facts: no
+  vars_files: 
+    - '../../group_vars/all.yml'
+    - './../../group_vars/vault.yml'
+  vars: 
+    arch_mapping:
+      x86_64: amd64
+      aarch64: arm64
+  tasks:
+    - name: Include the role
+      ansible.builtin.include_role: 
+          name: "Docker_postgres"
+  

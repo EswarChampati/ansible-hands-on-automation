@@ -1,0 +1,51 @@
+---
+# tasks file for update_linux_password
+- block: 
+    - name: Check the conection is happening is happening is not 
+      ansible.builtin.wait_for_connection: 
+        delay: 5
+        timeout: 30
+      register: check_connection
+      
+  rescue: 
+    - name: Update to snow that conetion failed
+      include_tasks: 
+        file: '{{snow_path}}'
+        apply: 
+          delegate_to: localhost
+      vars: 
+        snow_notes: "connection failed to established on {{ inventory_hostname }}"
+
+    # - debug:
+    #    var: snow_update
+    - name: Fail the play cause connectio ndont established
+      ansible.builtin.fail:
+        msg: " Failing cuase connection failed"
+
+- block: 
+  - name: Check the user exists or not 
+    ansible.builtin.getent:
+      database: passwd
+      key: "{{user_name}}"   # fail if the user not existed 
+    register: output
+
+  - name: change password of that user 
+    ansible.builtin.user: 
+       name: "{{user_name}}"
+       password: "{{update_linux_user_password | password_hash('sha512') }}"
+       update_password: always
+    become: true
+
+  - name: Updating Notes on servie now that password changed 
+    include_tasks: 
+      file: '../../common/snow.yml'
+      apply: 
+        delegate_to: localhost
+    vars: 
+       snow_notes: "password changed successfully on host {{inventory_hostname}}"
+    
+    
+  rescue: 
+    - name: comes here when the user dont exists
+      ansible.builtin.debug:
+         msg: "User not found"

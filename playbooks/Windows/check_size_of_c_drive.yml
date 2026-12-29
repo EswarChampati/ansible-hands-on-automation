@@ -1,0 +1,216 @@
+--- 
+
+#######################################################################
+# USE CASE NAME:
+# Windows C Drive Free Space Assessment with ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the assessment of available free disk space
+# on the C drive of a target Windows server using Ansible over WinRM.
+#
+# It validates server connectivity and the ServiceNow task identifier,
+# retrieves the available free space from the C drive using PowerShell,
+# converts the value from bytes to GB, and directly updates the
+# corresponding ServiceNow worknotes with the disk space information.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Windows server through the
+#      'windows_host_admin' inventory group.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection to validate WinRM connectivity.
+#    - Connection timeout: 30 seconds.
+#
+# 3. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Explicitly fails the playbook execution.
+#    - Stops further disk assessment operations.
+#
+# 4. SERVICENOW TASK IDENTIFIER VALIDATION:
+#    - Checks whether ctask_sysid is defined.
+#    - Validates that the ServiceNow task identifier is not empty.
+#    - Stops execution if the task identifier is not provided properly.
+#
+# 5. C DRIVE FREE SPACE COLLECTION:
+#    - Executes a PowerShell command using the win_shell module.
+#    - Uses Get-PSDrive C to retrieve C drive information.
+#    - Extracts the available free space using Select-Object Free.
+#    - Registers the command output in freespace.
+#
+# 6. FREE SPACE CALCULATION:
+#    - Extracts the free-space value from the command output.
+#    - Converts the value from bytes into gigabytes.
+#    - Uses the conversion formula:
+#        Free Space in GB = Free Space in Bytes / (1024^3)
+#    - Rounds the calculated value to two decimal places.
+#    - Stores the final result in size_of_C_Drive.
+#
+# 7. SUCCESS HANDLING:
+#    - Displays the calculated C drive free-space value.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the available C drive free space.
+#
+# 8. FAILURE HANDLING:
+#    - Executes the rescue block if an operation inside the
+#      disk assessment block fails.
+#    - Attempts to update ServiceNow with a command execution failure.
+#    - If the ServiceNow notification task also fails, executes
+#      the nested rescue block.
+#    - Displays a message indicating a potentially incorrect
+#      ServiceNow task identifier.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. Target Windows Server:
+#    - Defined through the 'windows_host_admin' inventory group.
+#    - Identifies the Windows server whose C drive is assessed.
+#
+# 2. ctask_sysid:
+#    - ServiceNow task/incident sys_id.
+#    - Used to identify the ServiceNow record for worknotes update.
+#    - Validated before starting the disk assessment.
+#
+# 3. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# freespace:
+#    - Stores the output of the PowerShell Get-PSDrive command.
+#    - Contains the available C drive free-space value.
+#
+# size_of_C_Drive:
+#    - Stores the calculated C drive free space in GB.
+#    - Rounded to two decimal places.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains the calculated C drive free-space information
+#      or command execution failure notification.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - Available C drive free space in GB.
+#    - Free-space value rounded to two decimal places.
+#    - Disk assessment result posted to ServiceNow worknotes.
+#
+# FAILURE:
+#    - Windows connectivity failure notification through Ansible.
+#    - Invalid ServiceNow task identifier validation failure.
+#    - Disk assessment command execution failure notification.
+#    - ServiceNow notification failure handling through nested rescue.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends the available C drive free-space value in GB.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Disk Information  : PowerShell Get-PSDrive
+# - Command Execution : ansible.windows.win_shell
+# - Data Processing   : set_fact, float, round
+# - Connectivity Test : wait_for_connection
+# - Input Validation  : ansible.builtin.assert
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+- name:  check available disk space on C drive.
+  gather_facts: no
+  hosts: windows_host_admin
+  # hosts: Windows_VM1
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  vars:  
+    ansible_connection: winrm
+    ansible_winrm_transport: ntlm
+    ansible_port: 5985
+    ansible_winrm_server_certs_validation: ignore
+  tasks: 
+      - block: 
+         - name: establish the conection 
+           ansible.builtin.wait_for_connection: 
+            timeout: 30
+        rescue: 
+         - name: fail te play due to no ansible_connection
+           ansible.builtin.fail: 
+                  msg: " Failing the play cause connection dont happened"
+      
+      - name: check the snow ticket number is passed or not (ctask_sysid)
+        ansible.builtin.assert: 
+          that: 
+            - ctask_sysid is defined 
+            - ctask_sysid | trim | length > 0 
+          fail_msg: ctask_sysid is not passed properly 
+
+      - block: 
+          - name: 'Check free space in C:'
+            ansible.windows.win_shell: 'Get-PSDrive C | Select-Object Free | ft -HideTableHeaders'
+            register: freespace
+
+          # - debug: 
+          #     var: freespace
+
+          - name: extract the space in the GB
+            ansible.builtin.set_fact:
+              size_of_C_Drive: "{{ (freespace.stdout_lines[1] | float / (1024 * 1024 * 1024)) | round(2) }}GB"
+            
+          - debug: 
+              var: size_of_C_Drive
+          
+          - name: Update to snow that what is the free space 
+            ansible.builtin.include_tasks: 
+                file: '{{snow_path}}'
+            vars: 
+               snow_notes: "Total free size in the C drive is {{size_of_C_Drive}}"
+               ansible_connection: local
+
+
+        rescue: 
+           - block:
+                - name: update to snow that error in running the script    
+                  ansible.builtin.include_tasks: 
+                      file: '{{snow_path}}'
+                  vars:
+                    ansible_connection: local
+                    snow_notes: "Failed while running the command"
+             rescue: 
+                - name: ticket id is wrong 
+                  debug: 
+                    msg: "{{ctask_sysid}} is wrong "
+              

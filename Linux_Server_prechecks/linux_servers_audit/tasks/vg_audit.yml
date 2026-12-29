@@ -1,0 +1,53 @@
+---
+# - debug: 
+#       msg: "{{ansible_lvm}}"
+
+# ansible_lvm:
+#   vgs:
+#     vg_data:
+#       size_g: 100
+#       free_g: 40
+#       uuid: abcdef-12345
+#       pesize: 4
+#       lv_count: 2
+#     vg_root:
+#       size_g: 50
+#       free_g: 10
+#       uuid: ghijkl-67890
+#       pesize: 4
+#       lv_count: 1
+
+
+- name: Initialize Volume Group list
+  ansible.builtin.set_fact:
+    vg_report_lines: []
+
+- name: Populate Volume Group Details from Facts
+  ansible.builtin.set_fact:
+    vg_report_lines: >-
+      {{ 
+        vg_report_lines + [ 
+          'VG Name: ' ~ item.key ~ 
+          ' | Free Space: ' ~ item.value.free_g ~ 'G' ~
+          ' (' ~ ((item.value.free_g | float / item.value.size_g | float) * 100) | round(1) ~ '% Free)'
+        ] 
+      }}
+  loop: "{{ ansible_lvm.vgs | dict2items }}"
+  when: ansible_lvm.vgs is defined
+  
+
+- name: Append VG Audit to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |-
+      3. VOLUME GROUPS (LVM):
+         - Total VGs Found: {{ vg_report_lines | length }}
+         {% for line in vg_report_lines %}
+         - {{ line }}
+         {% endfor %}
+         {% if vg_report_lines | length == 0 %}
+         - No LVM Volume Groups detected.
+         {% endif %}
+  delegate_to: localhost
+  

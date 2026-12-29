@@ -1,0 +1,170 @@
+--- 
+
+#######################################################################
+# USE CASE NAME:
+# Automated Windows Local User Creation with Default Password
+# and ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the creation of a local user account on a
+# target Windows server using Ansible over WinRM.
+#
+# It checks server connectivity, verifies whether the requested user
+# already exists, creates the user with a predefined default password
+# if the account does not exist, and directly updates ServiceNow
+# worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. INPUT COLLECTION:
+#    - Receives the target Windows server through the inventory group
+#      'windows_host_admin'.
+#    - Receives the username through user_name.
+#    - Retrieves the default Windows user password from secrets.yml.
+#    - Loads common ServiceNow configuration variables.
+#
+# 2. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection with:
+#        * Initial delay: 5 seconds
+#        * Timeout: 30 seconds
+#    - If connectivity fails, executes the rescue block.
+#    - Sends the connection failure reason directly to ServiceNow.
+#
+# 3. USER EXISTENCE VALIDATION:
+#    - Checks whether the requested local user account already exists.
+#    - Uses the ansible.windows.win_user module with state: query.
+#    - Registers the result in user_check.
+#
+# 4. EXISTING USER HANDLING:
+#    - Checks whether user_check.state is equal to 'present'.
+#    - If the user already exists, explicitly fails the task.
+#    - Executes the rescue block and sends an existing-user
+#      notification to ServiceNow.
+#
+# 5. USER CREATION:
+#    - If the requested user does not exist, creates a new local
+#      Windows user account.
+#    - Assigns the default password from secrets.yml.
+#    - Uses update_password: on_create.
+#    - Registers the creation result in user_create.
+#
+# 6. SUCCESS NOTIFICATION:
+#    - Displays the successful user creation result through the
+#      ServiceNow worknotes integration.
+#    - Sends the username and creation status to ServiceNow.
+#
+# 7. FAILURE HANDLING:
+#    - Executes the rescue block if a task in the user creation
+#      block fails.
+#    - Sends the user-existence/failure notification to ServiceNow.
+#
+# 8. CLEANUP:
+#    - Executes the always block regardless of success or failure.
+#    - Deletes the specified user account using win_user.
+#    - Sets the user state to absent.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. user_name:
+#    - Username of the Windows local account to be created.
+#    - Used for checking account existence and creating the account.
+#
+# 2. windows_user_default_password:
+#    - Default password assigned to the newly created Windows user.
+#    - Retrieved from group_vars/secrets.yml.
+#
+# 3. Target Windows Server:
+#    - Defined through the 'windows_host_admin' inventory group.
+#    - Used as the destination for user creation.
+#
+# 4. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 5. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# user_check:
+#    - Stores the result of the Windows user existence check.
+#    - Used to determine whether the requested account already exists.
+#
+# user_create:
+#    - Stores the result of the Windows user creation operation.
+#
+# user_name:
+#    - Identifies the Windows user account being processed.
+#
+# windows_user_default_password:
+#    - Supplies the default password for account creation.
+#
+# snow_notes:
+#    - Contains the success, existing-user or connectivity failure
+#      message passed to the common ServiceNow task.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# - Windows user existence validation result.
+# - New local Windows user account creation result.
+# - User creation success notification.
+# - Existing-user notification.
+# - Windows connectivity failure notification.
+# - ServiceNow worknotes updated with execution details.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through the REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends the relevant user creation or failure notification.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - User Management   : ansible.windows.win_user
+# - Connectivity Test : wait_for_connection
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+  - name : create a new user along with default password on Windows Server
+    gather_facts: no 
+    # hosts: Windows_VM1
+    hosts: windows_host_admin
+
+    vars_files:
+      - ../../group_vars/all.yml
+      - ../../group_vars/secrets.yml
+    
+    vars: 
+       ansible_connection: winrm
+       ansible_winrm_transport: ntlm
+       ansible_winrm_server_certs_validation: ignore
+       ansible_port: 5985
+
+    roles: 
+      - ../../roles/Windows/user_creation

@@ -1,0 +1,4 @@
+# snow variables 
+Username_SNOW: "***************"
+ctask_sysid: "*******************"
+snow_url: "{{url}}/{{ctask_sysid}}"

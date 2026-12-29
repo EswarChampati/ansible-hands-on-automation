@@ -1,0 +1,109 @@
+- name: Pre checks and add_host dynamically 
+  hosts: localhost
+  gather_facts: no
+  vars_files: 
+  - './../../../group_vars/all.yml'
+  - './../../../group_vars/vault.yml'
+  vars: 
+    - required_report_format: ['JSON', 'CSV'] 
+    - required_baseline: ['STANDARD','STRICT']
+  tasks: 
+      - block: 
+          - name: Check ip address is in the proper format or not
+            ansible.builtin.assert: 
+                that: 
+                  - ip_addr is defined 
+                  - ip_addr | trim | length > 0 
+                  - ip_addr | ansible.utils.ipv4
+                fail_msg: "ip_addr should be entered in the proper format"
+                success_msg: "ip_addr passed the test"
+
+          - name: Check the report format is in the required thing 
+            ansible.builtin.assert: 
+                that: 
+                  - report_format is defined 
+                  - (report_format | upper) in required_report_format
+                fail_msg: "report format - {{report_format}} should in the format of {{required_report_format}}"
+                success_msg: "report_format passed the test"
+          
+          - name: Check the baseline is in the required way or not 
+            ansible.builtin.assert: 
+                that: 
+                   - baseline is defined 
+                   - (baseline | upper) in required_baseline
+                fail_msg: "Baseline - {{baseline}} should be in the foramt of the {{required_baseline}}"
+                success_msg: "baseline passed the test"
+        
+        rescue: 
+          - name: Updating to snow that there is in prechecks
+            ansible.builtin.include_tasks: 
+                file: './../../../common/snow.yml'
+            vars: 
+              snow_notes: "Error {{ ansible_failed_result.msg }}"
+          
+          - meta: end_play
+      
+      - block: 
+          - name: check the port (22) is opened or not
+            ansible.builtin.wait_for: 
+              port: 22 
+              timeout: 5
+              host: "{{ip_addr}}"
+            register: check_ssh_result
+            ignore_errors: true
+          
+          - name: check the port (5985) is opended or not 
+            ansible.builtin.wait_for:
+              
+               port: 5985
+               host: "{{ip_addr}}"
+               timeout: 5
+            register: check_winrm_result
+            ignore_errors: true
+            when: check_ssh_result is failed
+   
+          - block: 
+              - name: Ip address is valid by both ports are not opening then update to snow and end play
+                ansible.builtin.include_tasks:
+                  file: './../../common/snow.yml'
+                vars: 
+                   snow_notes: "Required port is not opened on the system {{inventory_hostname}}"
+              
+              - meta: end_play
+            when: 
+               - check_ssh_result is failed 
+               - check_winrm_result is failed
+
+          - name: Add host dynamically for port 22
+            ansible.builtin.add_host:
+                name: "{{ip_addr}}"
+                group: "Dynamic_inventory"
+            when: check_ssh_result is succeeded
+
+          - name: Add host dynamically for port 5985
+            ansible.builtin.add_host:
+                name: "{{ip_addr}}"
+                group: "Dynamic_inventory"
+                ansible_port: 5985
+                ansible_winrm_server_certs_validation: ignore
+                ansible_winrm_transport: ntlm
+                ansible_connection: winrm
+
+                # commnet below things while pushing to the SCM
+                ansible_user: Administrator
+                ansible_password: "{{windows_admin_pass}}"
+            when: 
+              - check_winrm_result is succeeded
+              - check_winrm_result is not skipped
+
+        rescue:
+            - debug: 
+               msg: "{{ansible_failed_result.msg}}"
+   
+            - name: Update snow (Discovery failure)
+              ansible.builtin.include_tasks: 
+                  file: './../../../common/snow.yml'
+              vars: 
+                  snow_notes: "Error -- {{ansible_failed_result.msg}}"
+          
+

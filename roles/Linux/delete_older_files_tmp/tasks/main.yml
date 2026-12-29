@@ -1,0 +1,91 @@
+---
+# tasks file for delete_older_files_tmp
+  - block: 
+      - name: lets check hte connection is happening or not
+        ansible.builtin.wait_for_connection:
+          delay: 5
+          timeout: 30
+    
+    rescue: 
+      - name: Update to snow that connection is failed 
+        ansible.builtin.include_tasks: 
+            file: '../{{snow_path}}'
+            apply: 
+               delegate_to: localhost
+               become: false
+        vars: 
+           snow_notes: "Conection to the VM is failed {{inventory_hostname}}"
+
+
+      - name: Fail the play cause we cant able to connection
+        ansible.builtin.fail:
+            msg: "Failing the play cause cant able t connect to the VM "
+    
+  - name: Check the directory is passed or not 
+    ansible.builtin.assert:
+      that: 
+        - dir_path is defined
+        - dir_path | length > 0 
+      fail_msg: " Directory path is not given properly"
+      success_msg: "Directory path passed the test"
+  
+  - block: 
+      - debug:  
+           msg: create the directory in the temp (cause dont change prod server tmp folder)
+      
+      - name: Create the directory which is passed as the survey variable 
+        ansible.builtin.file: 
+           path: "/tmp/{{dir_path}}"
+           state: directory
+        become: true
+
+      - name: add the files to the created directory
+        ansible.builtin.file: 
+            path: "/tmp/{{dir_path}}/{{file_name}}"
+            state: touch
+            modification_time: "202501011000.00"
+        loop: "{{file_names}}"
+        loop_control: 
+           loop_var: file_name
+        become: true
+        
+      - name: Find the files which areolder than 30 days 
+        ansible.builtin.find: 
+           paths: "/tmp/{{dir_path}}/"
+           age: 30d
+           age_stamp: mtime
+        register: old_files 
+
+      # - debug:
+      #      var: old_files
+
+      - name: delete the files which are older than the 30 days
+        ansible.builtin.file: 
+            path: "{{file_name.path}}"
+            state: absent
+        loop: "{{old_files.files}}"
+        loop_control: 
+           loop_var: file_name
+        become: true
+        
+     
+      - name: Update to snow that delete is successful 
+        ansible.builtin.include_tasks: 
+            file: '../{{snow_path}}'
+            apply: 
+               delegate_to: localhost
+               become: false 
+        vars: 
+           snow_notes: "Deleted all the older files of 30 days"
+  
+
+    rescue:  
+      - debug: 
+           msg: "There is an error occured during the block"
+    
+    always:
+      - name: delete the directory which is passed as the survey variable 
+        ansible.builtin.file: 
+           path: "/tmp/{{dir_path}}"
+           state: absent
+        become: true

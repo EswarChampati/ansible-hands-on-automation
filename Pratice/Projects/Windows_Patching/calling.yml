@@ -1,0 +1,156 @@
+ - name: Add Windows host dynamically 
+   hosts: localhost
+   gather_facts: no 
+   vars_files: 
+     - './../../group_vars/vault.yml'
+   tasks: 
+      - block:
+          - name: check ip_addr is given or not 
+            ansible.builtin.assert: 
+              that:
+                - ip_addr is defined 
+                - ip_addr | trim | length > 0 
+                - ip_addr  | ansible.utils.ipv4
+              fail_msg: "ip_addr - {{ip_addr}} is on defiend properly"
+              success_msg: "ip_addr - {{ip_addr}} passed the test"
+        
+        rescue: 
+          - debug: 
+              msg: "pass the environment variables properly"
+          
+          - meta: end_play
+
+      - name: Add the windwos host 
+        ansible.builtin.add_host: 
+            name: "{{ip_addr}}"
+            ansible_connection: winrm
+            ansible_winrm_transport: ntlm
+            ansible_winrm_server_certs_validation: ignore
+            ansible_user: "Administrator"
+            ansible_password: "{{windows_admin_pass}}"
+            ansible_port: 5985
+            group: windows
+        no_log: true
+    
+ - name: Windows Patching with Reboot Management
+   gather_facts: no 
+   hosts: windows
+   vars_files: 
+    - './../../group_vars/vault.yml'
+    - './../../group_vars/all.yml'
+   tasks: 
+    - block: 
+        - name: check connection is happening or not 
+          ansible.builtin.wait_for_connection:
+              delay: 5
+              timeout: 60
+
+      rescue: 
+        - name: Update to snow that connection failed
+          ansible.builtin.include_tasks: 
+              file: './../../common/snow.yml'
+          vars: 
+              ansible_connection: local
+              snow_notes: "VM {{inventory_hostname}} -- {{ansible_failed_result.msg}}"
+        
+        - meta: end_play
+
+    - block: 
+        - name: Check whether the update are available or not
+          ansible.windows.win_updates: 
+            category_names: 
+              - CriticalUpdates
+              - SecurityUpdates
+            state: searched
+          register: updates_checks
+
+        -  ansible.builtin.set_fact: 
+             updates_list: "{{updates_checks.filtered_updates  | dict2items}}"
+        
+        - debug: 
+            var: updates_list
+
+        - block: 
+             - name: update to Snow that there are no updates
+               ansible.builtin.include_tasks:  './../../common/snow.yml'
+               vars:   
+                  ansible_connection: local
+                  snow_notes: "VM {{inventory_hostname}} -- is update to Date"           
+                
+             - meta: end_play
+          when: ( updates_list | length) == 0 
+   
+        - name: Calculate the total update size
+          ansible.builtin.set_fact:
+            #  size_of_updates: "{{ (size_of_updates | default(0) | int) + ( update.value.kb[0] | int) }}"
+            kb_aggregate_string: "{{ updates_list | map(attribute='value.kb') | flatten | join(', ')}}"
+    
+          loop: "{{updates_list}}"
+          loop_control: 
+             loop_var: update
+
+        # - debug: 
+        #      var: size_of_updates
+
+        # - debug: 
+        #      var: kb_aggregate_string
+
+        - block: 
+            - name: Install the update and dont Reboot
+              ansible.windows.win_updates: 
+                category_names: 
+                  - SecurityUpdates
+                  - CriticalUpdates
+                state: installed
+                reboot: false
+            
+            - name: Updating to snow that updates are downloaded and installed
+              ansible.builtin.include_tasks: './../../common/snow.yml'
+              vars: 
+                 snow_notes: "installation done with the kB list as {{kb_aggregate_string}} and initiated the reboot"
+                 ansible_connection: local 
+            
+          rescue: 
+            - name: Update to snow that there is an error while installing hte updates 
+              ansible.builtin.include_tasks: 
+                  file: './../../common/snow.yml'
+              vars: 
+                snow_notes: "there is an error while installing {{ansible_failed_result.msg}}"
+                ansible_connection: local
+            
+            - meta: end_play
+
+        - block: 
+            - name: reboot the system 
+              ansible.windows.win_updates: 
+                 msg: "Reboot initiated by Ansible"
+                 pre_reboot_delay: 15
+                 post_reboot_delay: 15
+                 reboot_timeout: 1200
+
+            
+            - name: Check that critical services are running
+              ansible.windows.win_service:
+                name: Spooler  
+              register: service_status
+              failed_when: service_status.state != 'running'
+            
+            
+            - name: Update Snow that Patching is 100% Complete
+              ansible.builtin.include_tasks: 
+                file: './../../common/snow.yml'
+              vars: 
+                ansible_connection: local
+                snow_notes: "SUCCESS: Server rebooted successfully. Critical services are running. Patching cycle complete."
+
+          rescue: 
+            - name: Error occured after the "installation so update to snow 
+              ansible.builtin.include_tasks: 
+                   file: './../../common/snow.yml'
+              vars: 
+                ansible_connection: local
+                snow_notes: "Error occured after the isntallation {{ansible_failed_result.msg}}"
+              
+            - meta: end_play
+
+        

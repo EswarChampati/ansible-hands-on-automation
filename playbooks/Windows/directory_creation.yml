@@ -1,0 +1,269 @@
+--- 
+
+#######################################################################
+# USE CASE NAME:
+# Automated Windows Directory Creation on C Drive with ServiceNow
+# Worknotes Update
+#
+# PURPOSE:
+# This use case automates the creation of a directory under the C drive
+# of a target Windows server using Ansible over WinRM.
+#
+# It validates the target server IP address and directory path,
+# dynamically adds the Windows server to the inventory, checks
+# connectivity, creates the requested directory and directly updates
+# ServiceNow worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. INPUT COLLECTION:
+#    - Receives the target Windows server IP address through ip_addr.
+#    - Receives the directory name/path through dir_path.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. IP ADDRESS VALIDATION:
+#    - Checks whether ip_addr is defined.
+#    - Validates that the IP address input is not empty.
+#
+# 3. DYNAMIC INVENTORY CREATION:
+#    - Adds the target Windows server to the dynamic inventory.
+#    - Creates the inventory group named 'windows'.
+#    - Configures WinRM connectivity using:
+#        * Port: 5985
+#        * Connection: WinRM
+#        * Authentication: NTLM
+#        * Server certificate validation: Ignore
+#
+# 4. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Connects to the dynamically added Windows server.
+#    - Uses wait_for_connection to validate WinRM connectivity.
+#    - Initial delay: 5 seconds.
+#    - Connection timeout: 30 seconds.
+#
+# 5. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Updates ServiceNow worknotes with the target hostname and
+#      connectivity failure information.
+#    - Explicitly fails the playbook execution.
+#
+# 6. DIRECTORY PATH VALIDATION:
+#    - Receives the directory name/path through dir_path.
+#    - Checks whether dir_path is defined.
+#    - Validates that the supplied directory path is not empty.
+#    - Stops execution if the directory path is not provided properly.
+#
+# 7. DIRECTORY CREATION:
+#    - Creates the requested directory under the Windows C drive.
+#    - Uses the ansible.windows.win_file module.
+#    - Constructs the directory path using:
+#        C:\{{dir_path}}
+#    - Sets state: directory.
+#    - Creates the directory if it does not already exist.
+#
+# 8. SUCCESS HANDLING:
+#    - Displays a successful directory creation message.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the created directory path.
+#
+# 9. FAILURE HANDLING:
+#    - Executes the rescue block if directory creation or a task
+#      inside the creation block fails.
+#    - Displays the directory creation failure message.
+#    - Updates ServiceNow with the directory path and failure reason.
+#
+# 10. CLEANUP:
+#     - Executes the always block regardless of success or failure.
+#     - Deletes the specified directory using win_file.
+#     - Removes the directory from the target Windows server.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. ip_addr:
+#    - Target Windows server IP address.
+#    - Used to dynamically add the Windows server to the inventory.
+#
+# 2. dir_path:
+#    - Directory name or relative path to be created under C drive.
+#    - Received through the AWX survey input.
+#    - Example: ApplicationData
+#    - Resulting directory: C:\ApplicationData
+#
+# 3. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# ip_addr:
+#    - Identifies the target Windows server.
+#
+# dir_path:
+#    - Stores the directory name/path supplied through the survey.
+#
+# inventory_hostname:
+#    - Identifies the target Windows server during execution.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains the directory creation success or failure message.
+#    - Includes the directory path and failure reason when applicable.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - Requested directory created under the Windows C drive.
+#    - Success message displayed in Ansible execution output.
+#    - Directory creation status posted to ServiceNow worknotes.
+#
+# FAILURE:
+#    - Windows connectivity failure notification.
+#    - Directory path validation failure.
+#    - Directory creation failure notification with error details.
+#
+# CLEANUP:
+#    - Created directory removed from the target Windows server
+#      through the always block.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends directory creation success or failure information.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Directory Mgmt    : ansible.windows.win_file
+# - Dynamic Inventory : ansible.builtin.add_host
+# - Connectivity Test : wait_for_connection
+# - Input Validation  : ansible.builtin.assert
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+  - name: create the dynamic inventory via ip address 
+    hosts: localhost
+    vars_files: 
+      - ../../group_vars/all.yml
+      - ../../group_vars/secrets.yml
+
+    gather_facts: no
+    tasks: 
+      - name: check ip address is given or not 
+        ansible.builtin.assert:
+          that: 
+            - ip_addr is defined 
+            - ip_addr | trim | length > 0 
+            # - ip_addr | ansible.utils.ipv4
+          fail_msg: "ip_addr is not defined properly"
+      
+      - name: add hosts dynamically 
+        ansible.builtin.add_host: 
+           name: "{{ip_addr}}"
+          #  ansible_user: "Administrator"
+          #  ansible_password: "{{windows_password}}"
+           ansible_connection: winrm
+           groups: windows
+           ansible_winrm_transport: ntlm
+           ansible_winrm_server_certs_validation: ignore
+           ansible_port: 5985
+        no_log: true 
+
+  - name: create a new directory in C drive with path provided in Survey variable 
+    hosts: windows 
+    gather_facts: no
+    vars_files: 
+      - ../../group_vars/all.yml
+      - ../../group_vars/secrets.yml
+    tasks: 
+      - block: 
+           - name: Checking whether we can conect to the server or not 
+             ansible.builtin.wait_for_connection:
+                 delay: 5
+                 timeout: 30
+        rescue: 
+            - name: Update to snow that we cant able to connect
+              ansible.builtin.include_tasks: 
+                  file: '{{snow_path}}'
+              vars: 
+                 ansible_connection: local
+                 snow_notes: "Connection Failed to the {{inventory_hostname}}"
+              
+            - name: Failing hte play cause we cant able to connect 
+              ansible.builtin.fail:
+                 msg: "Failing the play cause we cant connect to the  {{inventory_hostname}}"
+                
+      - name: check whether the dir_path is given in the survey vars or not 
+        ansible.builtin.assert: 
+            that: 
+              - dir_path is defined
+              - dir_path | trim | length > 0 
+              # - dir_path is match('^[a-zA-Z0-9_-]+$')
+            fail_msg: "dir_path is not given properly"
+            success_msg: "dir_path is passed the test"   
+
+      - block: 
+          - name: Create the directory under the C disk 
+            ansible.windows.win_file: 
+                path: 'C:\{{dir_path}}'  
+                state: directory
+          
+          - debug: 
+               msg: "Directory created successfuly"
+          
+          - name: Update to snow that Directory created sucessfuly 
+            ansible.builtin.include_tasks: 
+                  file: '{{snow_path}}'
+            vars: 
+              ansible_connection: local
+              snow_notes: "Directory created successfully under the C:\\{{dir_path}}"
+
+        rescue: 
+            - debug: 
+                msg: "directory creation failed"
+
+            - name: Update to snow that Directory creation failed 
+              ansible.builtin.include_tasks: 
+                  file: '{{snow_path}}'
+              vars: 
+                  ansible_connection: local
+                  snow_notes:  " Directory creation failed under the C:\\{{dir_path}}. 
+                                  Reason: {{ansible_failed_result.msg}}"
+          
+        
+        always: 
+           - name: Delete the created folder 
+             ansible.windows.win_file: 
+                  path: 'C:\{{dir_path}}'
+                  state: absent
+        
+
+
+            
+ 
+

@@ -1,0 +1,20 @@
+---
+- name: Get Last Reboot Time
+  ansible.builtin.command: uptime -s
+  register: reboot_time
+  changed_when: false
+
+- name:  Identify System Timezone
+  ansible.builtin.command: date +%Z
+  register: sys_tz
+  changed_when: false
+
+- name: Append Reboot Audit to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |+
+      4. LAST REBOOT TIME:
+         - System Booted On: {{ reboot_time.stdout }} {{ sys_tz.stdout }}
+  delegate_to: localhost
+ 

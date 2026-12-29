@@ -1,0 +1,10 @@
+---
+# vars file for Docker_postgres
+dependecies: [ca-certificates, curl, gnupg, lsb-release]
+
+docker_requirements: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+
+
+#docker realted thing 
+image_name: "postgres:18-alpine"
+volume_name: "volume_pg_employee"

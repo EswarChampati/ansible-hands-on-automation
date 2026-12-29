@@ -1,0 +1,9 @@
+---
+# vars file for linux_server_hardening
+minimum_pass_length: 8
+
+maximum_pass_expiry: 90
+
+password_class: 4 
+
+password_max_repeat: 3 

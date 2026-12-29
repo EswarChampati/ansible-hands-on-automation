@@ -1,0 +1,146 @@
+--- 
+
+#######################################################################
+# Use Case Name : Linux Disk Usage Monitoring
+#
+# Purpose:
+#   To identify Linux filesystems whose disk utilization has reached
+#   or exceeded a user-defined threshold and report the critical
+#   filesystem information in the corresponding ServiceNow ticket.
+#
+# Use Case Flow:
+#   1. Execute the first play on localhost.
+#   2. Validate that the target IP address (ip_addr) is provided.
+#   3. Validate that the disk usage threshold (threshold) is defined.
+#   4. Dynamically add the target Linux server to the linux inventory
+#      group.
+#   5. Execute the second play against the dynamically added host.
+#   6. Wait for the target Linux server connection.
+#   7. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the play.
+#   8. If the connection succeeds:
+#        - Execute the disk usage command using df and awk.
+#        - Retrieve filesystem source, mount point and usage percentage.
+#        - Compare each filesystem usage percentage against threshold.
+#   9. Register the matching filesystem information in Disk_critical.
+#  10. Update ServiceNow worknotes with the configured threshold and
+#      the filesystems that breached it.
+#
+# Mandatory Inputs:
+#   ip_addr:
+#     IP address of the target Linux server.
+#
+#   threshold:
+#     Disk utilization threshold percentage.
+#     Filesystems with utilization greater than or equal to this
+#     threshold are included in the command output.
+#
+# Internal Variables:
+#   Disk_critical:
+#     Registered output of the disk usage shell command.
+#
+#     stdout_lines:
+#       Contains the filesystem device names whose usage percentage
+#       is greater than or equal to the configured threshold.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# Technical Components:
+#   - ansible.builtin.assert
+#   - ansible.builtin.add_host
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.shell
+#   - ansible.builtin.include_tasks
+#   - block / rescue
+#   - Dynamic inventory
+#   - Linux df command
+#   - Linux awk command
+#   - ServiceNow REST API integration
+#
+# Disk Usage Command:
+#   df -h --output=source,target,pcent
+#
+#   awk:
+#     - Skips the header row.
+#     - Removes the percentage symbol from disk utilization.
+#     - Compares utilization against the supplied threshold.
+#     - Prints the filesystem source when utilization is greater
+#       than or equal to the threshold.
+#
+# ServiceNow Integration:
+#   - Connection failure is reported through ServiceNow worknotes.
+#   - Disk utilization results are reported through ServiceNow
+#     worknotes after command execution.
+#   - ServiceNow task is included using snow_path.
+#
+# Output:
+#   Disk_critical.stdout_lines contains the filesystem device names
+#   that meet or exceed the configured disk usage threshold.
+#
+#######################################################################
+
+ - name: play one for the creating the dynamic inventory
+   hosts: localhost
+   gather_facts: no 
+   tasks: 
+      - name: check Ip address is provided or not 
+        ansible.builtin.assert:
+          that: 
+            - ip_addr is defined 
+            - ip_addr | trim | length > 0 
+            # - ip_addr | ansible.utils.ipv4
+          fail_msg: "ip_addr - {{ip_addr}} is not defined properly " 
+          success_msg: "ip_addr passed the test "
+       
+      - name: Check the threshold is defined or not 
+        ansible.builtin.assert:
+           that: 
+             - threshold is defined 
+           success_msg: "threshold is defined"
+           fail_msg: "threshold is not defined "
+
+      - name: Add hosts to the dynamic inventory
+        ansible.builtin.add_host: 
+           name: "{{ip_addr}}"
+           group: linux
+
+
+ - name: Second play for the check the disk usage 
+   hosts: linux
+   gather_facts: no
+   vars_files: 
+     - ../../group_vars/all.yml
+     - ../../group_vars/secrets.yml
+
+   tasks: 
+      - block:
+         - name: wait until the connetion happens 
+           ansible.builtin.wait_for_connection: 
+            delay: 3
+            timeout: 30
+        rescue: 
+          - name: update to snow that connetion failed 
+            ansible.builtin.include_tasks: 
+               file: '{{snow_path}}'
+            vars: 
+               delegate_to: localhost
+               snow_notes: "Connection failed with hte {{inventory_hostname}}"
+
+          - name: Fail te play cause cant able to reach server 
+            ansible.builtin.fail: 
+                msg: "Failing cause we cant able to reach"
+
+      - name: check hte disk usage space 
+        ansible.builtin.shell: df -h --output=source,target,pcent | awk -v t={{threshold}} 'NR>1 {gsub("%","",$3); if ($3+0>=t) print $1}'
+        register: Disk_critical 
+
+ 
+      - name: update to snow that disk which breached the storage 
+        ansible.builtin.include_tasks: 
+            file: '{{snow_path}}'
+        vars: 
+            delegate_to: localhost
+            snow_notes: "Critical  disks whose threshold is {{threshold}} are {{Disk_critical.stdout_lines}}"
+       

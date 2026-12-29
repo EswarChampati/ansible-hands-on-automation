@@ -1,0 +1,161 @@
+---
+
+#######################################################################
+# USE CASE NAME:
+# Retrieve All Running Services on Windows Servers and Update ServiceNow Worknotes
+#
+# PURPOSE:
+# This use case automates the collection of currently running Windows
+# services from a target Windows server using Ansible over WinRM.
+#
+# It validates the target server IP address, dynamically adds the
+# Windows server to the inventory, checks connectivity, retrieves
+# Windows service information, filters services in the started state,
+# and directly updates the corresponding ServiceNow worknotes with
+# the collected service information.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. INPUT VALIDATION:
+#    - Receives the target Windows server IP address through ip_addr.
+#    - Validates that ip_addr is defined and not empty.
+#
+# 2. DYNAMIC INVENTORY CREATION:
+#    - Adds the target Windows server to the dynamic inventory.
+#    - Assigns the server to the 'windows' inventory group.
+#    - Configures WinRM connectivity using:
+#        * Port: 5985
+#        * Connection: WinRM
+#        * Authentication: NTLM
+#        * Server certificate validation: Ignore (intended setting).
+#
+# 3. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection with a timeout of 30 seconds.
+#
+# 4. WINDOWS SERVICE INFORMATION COLLECTION:
+#    - Executes the win_service_info module.
+#    - Retrieves Windows service information from the target server.
+#    - Stores the collected service information in services_info.
+#
+# 5. FILTER RUNNING SERVICES:
+#    - Iterates through the collected service information.
+#    - Checks the state of each service.
+#    - Selects services whose state is 'started'.
+#    - Builds a running_services list containing service names.
+#
+# 6. SERVICENOW WORKNOTES UPDATE:
+#    - Converts the running_services list into formatted JSON.
+#    - Passes the collected service information through snow_notes.
+#    - Invokes the common ServiceNow task using snow_path.
+#    - Updates the corresponding ServiceNow worknotes directly
+#      with the collected running service information.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. ip_addr:
+#    - Target Windows server IP address.
+#    - Used to dynamically add the server to the Ansible inventory.
+#
+# 2. Windows connection credentials:
+#    - Authentication credentials required for WinRM connectivity.
+#
+# 3. ServiceNow configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint for the target task.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# services_info:
+#    - Registered output of the win_service_info module.
+#    - Contains the collected Windows service information.
+#
+# running_services:
+#    - Stores the names of services whose state is 'started'.
+#    - Initialized dynamically using set_fact.
+#
+# snow_notes:
+#    - Contains the formatted JSON representation of running_services.
+#    - Passed to the common ServiceNow worknotes task.
+#
+# snow_path:
+#    - References the common ServiceNow task file.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# - Collected Windows service information.
+# - List of services currently in the started state.
+# - Formatted JSON output containing running service names.
+# - Running service information posted to ServiceNow worknotes.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integration is performed directly from Ansible.
+# - Uses the ansible.builtin.uri module for REST API communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends the running service information as formatted JSON.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Service Collection: ansible.windows.win_service_info
+# - Data Processing   : set_fact, loop, conditional filtering
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+- name: add hosts dynamic
+  hosts: localhost
+  gather_facts: no
+    
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+
+  tasks: 
+    - name: Check whether the servers_list is given or not 
+      ansible.builtin.assert: 
+         that: 
+              - ip_addr is defined
+              - ip_addr | trim | length > 0
+              # - ip_addr | ansible.utils.ipv4
+         fail_msg: "ip_addr is properly given"
+
+    - name: lets add the host dynamically 
+      ansible.builtin.add_host: 
+        name: "{{ip_addr}}"
+        ansible_connection: winrm
+        ansible_winrm_transport: ntlm
+        ansible_port: 5985
+        ansible_winrm_server_certs_validation: ignore
+        group: windows 
+        # ansible_user: "Administrator"
+        # ansible_password: "{{windows_password}}"
+      no_log: true
+          
+
+- name: get all the running processes
+  hosts: windows
+  gather_facts: no
+  vars_files: 
+      - ../../group_vars/all.yml
+      - ../../group_vars/secrets.yml
+  roles: 
+    - ../../roles/Windows/list_all_running_processes
+

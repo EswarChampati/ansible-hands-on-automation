@@ -1,0 +1,17 @@
+---
+- name: Calculate Utilization from Facts
+  ansible.builtin.set_fact:
+    current_cpu_load: "{{ ansible_loadavg['1m'] }}"
+    current_mem_utilization: "{{ ((ansible_memtotal_mb - ansible_memfree_mb) / ansible_memtotal_mb * 100) | round(2) }}"
+ 
+
+- name: Append Utilization to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |
+      6. PERFORMANCE UTILIZATION:
+          - Current CPU Utilization (Load Avg): {{ current_cpu_load }}
+          - Current Memory Utilization: {{ current_mem_utilization }}%
+          - Notice: A System Load higher than {{ ansible_processor_vcpus }} (Total Cores) indicates CPU saturation.
+  delegate_to: localhost

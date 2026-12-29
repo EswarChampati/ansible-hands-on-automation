@@ -1,0 +1,63 @@
+---
+# tasks file for user_creation
+  - block: 
+    - name: Check the connection is happening is happening or not 
+      ansible.builtin.wait_for_connection: 
+        delay: 5
+        timeout: 30
+
+    rescue: 
+    - name: Update to snow that connection failed 
+      ansible.builtin.include_tasks: 
+         file: '../{{snow_path}}'
+      vars: 
+         snow_notes: "Failed to connection Reason: {{ansible_failed_result.msg}}"
+         ansible_connection: local
+   
+    
+  - block: 
+      - name: Check user exists or not 
+        ansible.windows.win_user:
+              name: "{{user_name}}"
+              password: "{{windows_user_default_password}}"
+              state: query
+        register: user_check
+
+      # - debug: 
+      #      var: user_check 
+      - name: fail the play if user already exists 
+        ansible.builtin.fail: 
+           msg: "{{user_name}} Already exists so lets fail"
+        when: user_check.state == "present"
+
+      - name: Create the user 
+        ansible.windows.win_user: 
+            name: "{{user_name}}"
+            state: "present"
+            password: "{{windows_user_default_password}}"
+            update_password: "on_create"
+        register: user_create
+   
+      - name: Update to snow that User created successfully
+        ansible.builtin.include_tasks: 
+          file: '../{{snow_path}}'
+        vars: 
+          snow_notes: "User: {{user_name}} Created successfully "
+          ansible_connection: local
+
+        
+    rescue: 
+      - name: Update to snow that User already exists
+        ansible.builtin.include_tasks: 
+          file: '../{{snow_path}}'
+        vars: 
+          snow_notes: "User: {{user_name}} already exists "
+          ansible_connection: local
+
+    
+    always: 
+      - name: delete the user
+        ansible.windows.win_user: 
+          name: "{{user_name}}"
+          state: "absent" 
+        

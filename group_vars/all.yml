@@ -1,0 +1,5 @@
+Username_SNOW: "xxxxxxxxxxxxxxx"
+ctask_sysid: "xxxxxxxxxxxxxxxxxx"
+snow_url: "xxxxxxxxxxxxxxxxxxxx/{{ctask_sysid}}"
+
+snow_path: '../../common/snow.yml'

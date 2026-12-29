@@ -1,0 +1,113 @@
+---
+
+#######################################################################
+# Use Case Name : Linux User Creation with Default Password
+#
+# Purpose:
+#   To create a local Linux user on the target server using a
+#   predefined default password and report the execution status
+#   through ServiceNow worknotes.
+#
+# Playbook Flow:
+#   1. Execute user_creation_linux.yml against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Invoke the linux_user_creation role.
+#   4. Validate that user_creation_name is provided.
+#   5. Verify connectivity with the target Linux server.
+#   6. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the play.
+#   7. Validate the username again.
+#   8. Query the Linux passwd database using the getent module.
+#   9. Check whether the requested username already exists.
+#  10. If the user already exists:
+#        - Fail the task with an appropriate message.
+#  11. If the user does not exist:
+#        - Create the local Linux user.
+#        - Set the password using the configured default password.
+#        - Hash the password using SHA-512.
+#        - Update ServiceNow worknotes with the success message.
+#  12. If any task inside the user creation block fails:
+#        - Execute the rescue block.
+#        - Update ServiceNow worknotes with the failure message.
+#  13. Execute the always block:
+#        - Remove the requested user.
+#        - Remove the user's home directory and associated files.
+#
+# Mandatory Inputs:
+#   user_creation_name:
+#     Username of the local Linux account to be created.
+#
+#   linux_user_password:
+#     Default password used for the new Linux user.
+#     Loaded from group_vars/secrets.yml.
+#
+# Internal Variables:
+#   user_details:
+#     Registered output of the getent task.
+#     Contains information retrieved from the Linux passwd database.
+#
+#   ansible_facts.getent_passwd:
+#     Contains passwd database entries retrieved by getent.
+#     Used to determine whether the requested username exists.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# User Creation Details:
+#   Module           : ansible.builtin.user
+#   Username         : {{ user_creation_name }}
+#   State            : present
+#   Password Hash    : SHA-512
+#   Password Update  : always
+#   Privilege        : become: true
+#
+# User Verification:
+#   Module       : ansible.builtin.getent
+#   Database     : passwd
+#   Lookup Key   : user_creation_name
+#   Fail Key     : no
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure.
+#   - Reports successful user creation.
+#   - Reports failure through the rescue block.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Cleanup:
+#   - The always block removes the requested username.
+#   - remove: yes also requests removal of the user's home directory
+#     and associated files.
+#
+# Technical Components:
+#   - ansible.builtin.assert
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.getent
+#   - ansible.builtin.fail
+#   - ansible.builtin.user
+#   - ansible.builtin.include_tasks
+#   - ansible.builtin.debug
+#   - block / rescue / always
+#   - Jinja2 password_hash filter
+#   - SHA-512 password hashing
+#   - Privilege escalation
+#   - ServiceNow REST API integration
+#
+# Important:
+#   - This playbook creates a local Linux account.
+#   - It does not create an Active Directory or LDAP account.
+#   - The created account is removed in the always block, including
+#     after successful creation.
+#
+#######################################################################
+
+- name: Linux user creation with the default password 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  
+  gather_facts: no 
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  roles: 
+   - ../../roles/Linux/linux_user_creation

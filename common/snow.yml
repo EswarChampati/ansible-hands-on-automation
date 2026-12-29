@@ -1,0 +1,17 @@
+  - name: Common snow
+    ansible.builtin.uri:
+      url: "{{ snow_url}}"
+      user: "{{ Username_SNOW }}"
+      password: "{{Password_SNOW}}"
+      method: put
+      force_basic_auth: yes
+      validate_certs: no
+      body_format: json
+      status_code: 200
+      body:
+        "work_notes": "{{snow_notes}}"
+    register: snow_update
+    ignore_errors: yes
+    # retries: 3
+    # delay: 3
+    # until: snow_update.status == 200

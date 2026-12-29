@@ -1,0 +1,35 @@
+---
+# tasks/process_remediation.yml
+
+- block:
+    - name: Alert SNOW regarding Critical Disks
+      ansible.builtin.include_tasks:
+        file: '../../../../common/snow.yml'
+        apply:
+          delegate_to: localhost
+      vars:
+        snow_notes: "{{ lookup('template', 'snow_things.yml') }}"
+        iautomate_success: |
+           CRITICAL STORAGE ALERT
+           The following filesystems are >90% full:
+           -------------------------------------------------
+           {% for disk in full_disk %}
+             - Name: {{ disk.device }}
+               Mount Point: {{ disk.mount }}
+               Current Usage: {{ ((disk.block_used / disk.block_total) * 100) | int }}%
+           {% endfor %}
+           -------------------------------------------------
+           Initiating Auto-Remediation...
+
+    - name: Trigger Remediation for Each Disk
+      ansible.builtin.include_tasks:
+        file: 'remediate_dynamic.yml'
+      loop: "{{ full_disk }}"
+      loop_control:
+        loop_var: current_disk_item
+
+  rescue:
+    - name: Log Remediation Failure
+      debug:
+        msg: "Remediation process failed: {{ ansible_failed_result.msg }}"
+

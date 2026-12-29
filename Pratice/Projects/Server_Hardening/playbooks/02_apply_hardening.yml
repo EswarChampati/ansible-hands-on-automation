@@ -1,0 +1,46 @@
+- name: Server_hardening for the VM
+  hosts: Dynamic_inventory
+  gather_facts: no
+  vars_files:
+    - './../../../group_vars/all.yml'
+    - './../../../group_vars/vault.yml'
+  tasks: 
+
+    - block: 
+      - name: Check connection is happening or not
+        ansible.builtin.wait_for_connection:
+          delay: 2
+          timeout: 60 
+
+      rescue: 
+          - name: update to snow that connection failed 
+            ansible.builtin.include_tasks:
+                file: './../../../common/snow.yml'
+                apply: 
+                    delegate_to: localhost
+            vars: 
+                snow_notes: "Error {{ansible_failed_result.msg}} on the {{inventory_hostname}}" 
+            
+          - meta: end_play
+
+
+    - block: 
+
+        - name: Gather facts manually 
+          ansible.builtin.setup: 
+          register: fact_result
+
+        # - debug:
+        #     var: fact_result
+
+        - name: include_role for the windows VM
+          ansible.builtin.include_role: 
+              name: './../roles/Windows_server_hardening'
+          when: ansible_os_family == "Windows"
+
+
+        - name: include the role for the linux VM
+          ansible.builtin.include_role: 
+            name: './../roles/linux_Server_hardening'
+          when: ansible_system == "Linux"
+    

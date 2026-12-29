@@ -1,0 +1,173 @@
+---
+# tasks file for Windows_server_hardening
+- block: 
+    - name: Set Baseline for standard 
+      set_fact: 
+        password_history: 8
+        min_length: 8
+        max_age: 180
+        min_age: 0
+        rdp_scope: "any"
+      when: (baseline | lower) == "standard"
+
+    - name: Set Baseline strict
+      set_fact: 
+        password_history: 24
+        min_length: 14
+        max_age: 90
+        min_age: 1
+        rdp_scope: "***.***.1.0/24"
+      when: (baseline | lower) == "strict"
+
+
+
+    - block: 
+        - name: Hardening Password complexity & history
+          community.windows.win_security_policy:
+            section: System Access
+            key: "{{item.key}}"
+            value: "{{ item.value }}"
+            
+          loop:
+            - { key: 'PasswordHistorySize', value: "{{ password_history }}" }
+            - { key: 'MinimumPasswordLength', value: "{{ min_length }}" }
+            - { key: 'MaximumPasswordAge', value: "{{ max_age }}" }
+            - { key: 'MinimumPasswordAge', value: "{{min_age}}" } 
+            - { key: 'PasswordComplexity', value: 1 } 
+
+        - set_fact: 
+            password_complexity: true
+      rescue:
+        - debug: 
+            msg: "Error : {{ansible_failed_result.msg}}"
+        - set_fact: 
+            password_complexity: false
+
+    - block: 
+        - name: Get the name of the Administrators Group (Handling Localization)
+          ansible.windows.win_shell: |
+              $SID = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+              $group = $SID.Translate([System.Security.Principal.NTAccount])
+              # Use Split-Path -Leaf to get 'Administrator' from 'BUILTIN\Administrator'
+              # This avoids using backslashes and quotes entirely!
+              Split-Path $group.Value -Leaf
+          register: admin_group_name
+          changed_when: false
+
+        - name: Add security admins into the admin group
+          ansible.windows.win_group_membership: 
+              name: "{{admin_group_name.stdout | trim}}"
+              members: 
+                - SecurityAdmins
+              state: present
+              pure: false
+        
+        - name: Enable Auditors
+          ansible.builtin.win_group_membership: 
+               name: "Event Log Readers"
+               members: 
+                 - Auditors
+               state: present
+               pure: false 
+
+        - name: Enable RemoteUsers 
+          ansible.builtin.win_group_membership: 
+               name: "Remote Desktop Users"
+               members: 
+                 - RemoteUsers 
+               state: present
+               pure: false 
+
+        - name: Enable Backup Operators
+          ansible.windows.win_group_membership:
+             name: Backup Operators
+             members: "{{[] if (baseline | lower) == 'strict' else 'BackupOperators'}}"
+             state: present
+             pure: false
+
+        - set_fact: 
+            group_membership: true
+      rescue:
+        - debug: 
+            msg: "Error : {{ansible_failed_result.msg}}"
+        - set_fact: 
+            group_membership: false
+  
+    - block: 
+        - name: allow the RDP based on the baseline 
+          community.windows.win_firewall_rule: 
+              name: "Secure-RDP-IN-TCP" 
+              display_name: "Secure RDP (Admin)"
+              direction: in
+              action: allow
+              protocol: tcp
+              localport: 3389
+              profiles: "{{ 'private' if (baseline | lower) == 'strict' else 'public'}}"
+              remoteip: "{{rdp_scope}}"
+              state: present
+              enabled: yes
+
+        - set_fact: 
+            rdp_enabled: true 
+
+        
+      rescue: 
+         - debug: 
+             msg: "{{ansible_failed_result.msg}}"
+         - set_fact: 
+            rdp_enabled: false
+          
+      always: 
+        - ansible.windows.win_shell: Remove-NetFirewallRule -DisplayName "Secure-RDP-IN-TCP" 
+          
+    - block:
+        - name: Disabled credssp
+          ansible.windows.win_shell: |
+              Disable-WSManCredSSP -Role Server
+
+        - set_fact: 
+            disabled_credssp: true 
+      rescue: 
+        - debug:
+            msg: "{{ansible_failed_result.msg}}"
+        - set_fact: 
+            disabled_credssp: false
+
+
+    - name: Setting the compliance which are passed 
+      ansible.builtin.set_fact: 
+        compliance_report:
+          - "{{ password_complexity | default(false) }}"
+          - "{{ group_membership | default(false) }}"
+          - "{{ rdp_enabled | default(false) }}"
+          - "{{ disabled_credssp | default(false) }}"
+
+    - debug: 
+         msg: "{{compliance_report}}"
+
+    - name: calculate the complience percentage 
+      ansible.builtin.set_fact: 
+        compliance_percentage: "{{( (compliance_report | select('truthy') | length) / (compliance_report | length)) * 100 | round(2) }}%"
+
+    - debug: 
+        msg: "{{compliance_percentage}}"
+
+    - set_fact: 
+         file_name: "/tmp/compliance_{{ inventory_hostname }}_{{ ansible_date_time.date }}.ext"
+
+    - name: copy templete on the control node
+      ansible.builtin.template:
+          src: "./../templates/compliance_report_{{report_format | lower}}.j2"
+          dest: "{{file_name}}"
+      delegate_to: localhost
+    
+    - name: Update to snow that file copied successfully
+      ansible.builtin.include_tasks:
+          file: "./../../../../../common/snow.yml"
+    
+      vars: 
+         ansible_connection: local
+         snow_notes: "Successfully redemption done and file is created at {{file_name}}"
+  rescue: 
+   - debug: 
+       msg: "{{ansible_failed_result.msg}}"

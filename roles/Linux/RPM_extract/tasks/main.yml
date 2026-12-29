@@ -1,0 +1,48 @@
+---
+# tasks file for RPM_extract
+- block: 
+      - name: Lets wait for hte connection
+        ansible.builtin.wait_for_connection: 
+          delay: 5
+          timeout: 30
+
+
+  rescue:
+      - name: Update the snow when connection is failed
+        ansible.builtin.include_tasks: 
+            file: '../{{snow_path}}'
+            apply: 
+              delegate_to: localhost
+        vars: 
+          snow_notes: "Connection failed with the VM "
+          
+      - name: Fail the play if connection failed 
+        ansible.builtin.fail:
+            msg: "Failed to conect the VM"
+
+- name: lets extract RPM installed packages 
+  ansible.builtin.package_facts:
+     manager: auto
+
+
+# - name: lets see what inside the registered variables
+#   ansible.builtin.debug: 
+#       var: RPM_installed_facts
+#   when: RPM_installed_facts is defined 
+ 
+- name: Extract the required the names 
+  ansible.builtin.set_fact: 
+    #  RPM_list: "{{RPM_installed_facts.ansible_facts.packages.keys()}}"
+     RMP_packages_count: "{{ansible_facts.packages.keys() | length}}"
+  
+# - name: lets see what inside the RPM_list
+#   ansible.builtin.debug: 
+#       var: RMP_packages_count 
+
+- name: Update to snow that what all the packages are installed vai RPM
+  ansible.builtin.include_tasks: 
+        file: '../{{snow_path}}'
+        apply: 
+           delegate_to: localhost
+  vars: 
+   snow_notes: "Connection success and number of RPM installed packages are  {{ RMP_packages_count}} and packages are {{ansible_facts.packages.keys()}}"

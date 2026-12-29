@@ -1,0 +1,38 @@
+{
+    "report_meta": {    
+       "hostname": "{{inventory_hostname}}"
+       "OS_type": "{{ansible_distribution}}"
+       "date": "{{ ansible_date_time.date }}"
+       "Compliance_status" : "{{ 'Complient' if pre_remediation_score == 100 or post_remediation_score == 100 else 'Non-complient' }}"
+    },
+
+    "Compliance_summary": { 
+       "Pre_remediation_percentage": "{{pre_remediation_score}}%"
+       "Post_remediation_percentage": "{{post_remediation_score}}%"
+       "total_checks": "{{compliance_results | length}}"
+       "actual_updation_done": "{{(post_compliance_results | select('truthy') | length) - (pre_compliance_results | select('truthy') | length) }}"
+    } 
+    "details":[
+        {
+            "Compliant_name": "Minimum Password Length"
+            "Before_Remediation":  "{{pre_compliance_results[0]}}" 
+            "After_Remediation":  "{{post_compliance_results[0]}}"
+        },
+        {
+            "Compliant_name": "Password Expiry"
+            "Before_Remediation":  "{{pre_compliance_results[1]}}"
+            "After_Remediation":  "{{post_compliance_results[1]}}"
+        },
+        {
+            "Compliant_name": "Password Complexity Class"
+            "Before_Remediation": "{{pre_compliance_results[2]}}"
+            "After_Remediation":  "{{post_compliance_results[2]}}"
+        },
+        {
+            "Compliant_name": "Max Repeat Characters"
+            "Before_Remediation":  "{{pre_compliance_results[3]}}"
+            "After_Remediation":  "{{post_compliance_results[3]}}"
+        }
+    ]
+      
+}

@@ -1,0 +1,99 @@
+---
+
+#######################################################################
+# Use Case Name : Linux - Extract Installed RPM Packages
+#
+# Purpose:
+#   To retrieve the installed package information from a target Linux
+#   server using Ansible package_facts and report the total number
+#   of detected installed packages along with their names in the
+#   corresponding ServiceNow ticket.
+#
+# Playbook Flow:
+#   1. Execute RPM_Extract.yml against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Invoke the RPM_extract role.
+#   4. Execute the role tasks:
+#        - Verify connectivity with the target Linux server.
+#        - If connection fails:
+#            * Update ServiceNow worknotes.
+#            * Fail the playbook.
+#        - Gather installed package information using package_facts.
+#        - Automatically detect the supported package manager.
+#        - Extract the package names from ansible_facts.packages.
+#        - Calculate the total number of detected packages.
+#        - Update ServiceNow worknotes with the package count
+#          and installed package names.
+#
+# Mandatory Inputs:
+#   Target_Host:
+#     Inventory host or group representing the target Linux server.
+#
+# Internal Variables:
+#   ansible_facts.packages:
+#     Ansible gathered package facts.
+#     Contains installed package names as keys and package details
+#     as associated values.
+#
+#   RMP_packages_count:
+#     Stores the total number of unique package-name keys detected
+#     in ansible_facts.packages.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# Package Discovery:
+#   Module  : ansible.builtin.package_facts
+#   Manager : auto
+#
+#   The package_facts module automatically detects the supported
+#   package manager and gathers installed package information.
+#
+#   The playbook extracts:
+#     - Total number of package-name keys.
+#     - Installed package names.
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure.
+#   - Reports successful package discovery.
+#   - Sends the detected package count and package names.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.package_facts
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.include_tasks
+#   - block / rescue
+#   - Ansible gathered facts
+#   - Jinja2 filters:
+#       length
+#       keys
+#   - Linux package management integration
+#   - ServiceNow REST API integration
+#
+# Output:
+#   RMP_packages_count:
+#     Total number of package-name keys detected.
+#
+#   ansible_facts.packages.keys():
+#     Names of the detected installed packages.
+#
+# Important:
+#   - The playbook gathers package facts; it does not install,
+#     upgrade, or remove packages.
+#   - The package manager is selected automatically.
+#   - The count represents package-name keys, not necessarily
+#     the total number of installed package versions.
+#
+#######################################################################
+
+- name: Extract list of all RPM’s installed on target Linux server
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: false
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  roles: 
+     - ../../roles/Linux/RPM_extract

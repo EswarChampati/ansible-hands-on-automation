@@ -1,0 +1,29 @@
+{
+    "report_meta": {    
+       "hostname": "{{inventory_hostname}}"
+       "OS_type": "{{ansible_distribution}}"
+       "date": "{{ ansible_date_time.date }}"
+        "Compliance_summary": { 
+            "total_checks": "{{compliance_report | length}}"
+            "Remediation_percentage": "{{compliance_percentage}}"
+        } 
+    "details":[
+        {
+            "Compliant_name": "Password complexity & history"
+            "Updated": "compliance_report[0]"
+        },
+        {
+            "Compliant_name": "Update the group membership"
+            "Updated": "compliance_report[1]"
+        },
+        {
+            "Compliant_name": "Enable_RDP"
+             "Updated": "compliance_report[2]"
+        },
+        {
+            "Compliant_name": "Disabled credssp"
+            "Updated": "compliance_report[3]"
+        }
+    ]
+      
+}

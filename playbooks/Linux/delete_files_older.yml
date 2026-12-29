@@ -1,0 +1,188 @@
+---
+#######################################################################
+# USE CASE NAME:
+# Automated Deletion of Linux Files Older Than 30 Days from /tmp
+# with ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the identification and deletion of files
+# older than 30 days from a specified directory under /tmp on a
+# target Linux server.
+#
+# It validates server connectivity and the directory path, creates a
+# temporary test directory, creates sample files with predefined
+# modification timestamps, identifies files older than 30 days,
+# deletes the identified files, and directly updates ServiceNow
+# worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Linux server through the 'Target_Host'
+#      inventory group.
+#    - Loads common configuration and ServiceNow credentials.
+#    - Includes the delete_older_files_tmp role.
+#
+# 2. LINUX SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Linux server.
+#    - Uses wait_for_connection to validate connectivity.
+#    - Initial delay: 5 seconds.
+#    - Connection timeout: 30 seconds.
+#
+# 3. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Updates ServiceNow worknotes with the target hostname and
+#      connectivity failure information.
+#    - Explicitly fails the playbook execution.
+#
+# 4. DIRECTORY PATH VALIDATION:
+#    - Receives the temporary directory name through dir_path.
+#    - Checks whether dir_path is defined.
+#    - Validates that the supplied directory path is not empty.
+#    - Stops execution if the directory path is not provided properly.
+#
+# 5. TEMPORARY DIRECTORY CREATION:
+#    - Creates a directory under /tmp using the supplied dir_path.
+#    - Uses the ansible.builtin.file module.
+#    - Sets state: directory.
+#    - Executes the operation with privilege escalation enabled.
+#
+# 6. SAMPLE FILE CREATION:
+#    - Receives a list of filenames through file_names.
+#    - Creates the specified files inside the temporary directory.
+#    - Uses state: touch to create the files.
+#    - Sets their modification timestamp to:
+#      01 January 2025, 10:00 AM.
+#    - Iterates through file_names using a loop.
+#
+# 7. IDENTIFY FILES OLDER THAN 30 DAYS:
+#    - Uses the ansible.builtin.find module.
+#    - Searches inside /tmp/{{dir_path}}/.
+#    - Identifies files older than 30 days.
+#    - Uses modification time (mtime) for age calculation.
+#    - Registers the matching files in old_files.
+#
+# 8. DELETE IDENTIFIED FILES:
+#    - Iterates through the files returned by old_files.files.
+#    - Uses the ansible.builtin.file module.
+#    - Sets state: absent to delete each matching file.
+#    - Executes deletion with privilege escalation enabled.
+#
+# 9. SUCCESS HANDLING:
+#    - Updates ServiceNow worknotes after the deletion tasks.
+#    - Sends a notification indicating that files older than
+#      30 days have been deleted.
+#
+# 10. FAILURE HANDLING:
+#     - Executes the rescue block if a task inside the main
+#       file-management block fails.
+#     - Displays an error message in Ansible execution output.
+#
+# 11. CLEANUP:
+#     - Executes the always block regardless of success or failure.
+#     - Deletes the complete temporary directory.
+#     - Removes all remaining files inside /tmp/{{dir_path}}.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. dir_path:
+#    - Name of the temporary directory under /tmp.
+#    - Received through the AWX survey input.
+#    - Example: file_cleanup_test
+#    - Final directory: /tmp/file_cleanup_test
+#
+# 2. file_names:
+#    - List of filenames to be created inside the temporary directory.
+#    - Used to generate sample files for age-based deletion.
+#    - Example:
+#        - old_file1.txt
+#        - old_file2.txt
+#        - old_file3.txt
+#
+# 3. Target Linux Server:
+#    - Defined through the 'Target_Host' inventory group.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# dir_path:
+#    - Stores the temporary directory name supplied through the survey.
+#
+# file_names:
+#    - Contains the list of filenames to be created.
+#
+# file_name:
+#    - Loop variable used while creating and deleting files.
+#
+# old_files:
+#    - Registered output of the find module.
+#    - Contains information about files older than 30 days.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains the file deletion success or connectivity failure
+#      notification.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# - Temporary directory created under /tmp.
+# - Sample files created with predefined modification timestamps.
+# - Files matching the older-than-30-days condition identified.
+# - Matching files deleted from the temporary directory.
+# - ServiceNow worknotes updated with deletion status.
+#
+# CLEANUP:
+# - Temporary directory and all remaining contents deleted.
+# - No test files are retained after execution.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends the file deletion completion notification.
+# - Sends connectivity failure information when applicable.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Linux
+# - Connectivity      : SSH
+# - Directory Mgmt    : ansible.builtin.file
+# - File Discovery    : ansible.builtin.find
+# - File Creation     : state: touch
+# - File Deletion     : state: absent
+# - Age Calculation   : mtime
+# - Iteration         : loop, loop_control
+# - Privilege Escalation: become
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+- name: Delete the files in the path mentioned in the tmp folder which are older than 30 days 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: no 
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  roles: 
+    - ../../roles/Linux/delete_older_files_tmp

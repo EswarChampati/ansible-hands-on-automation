@@ -1,0 +1,195 @@
+---
+
+#######################################################################
+# USE CASE NAME:
+# Automated WinZip Installation on Windows Servers with ServiceNow
+# Worknotes Notification
+#
+# PURPOSE:
+# This use case automates the installation of WinZip on a target
+# Windows server using Ansible over WinRM.
+#
+# It validates the target server IP address and role name, dynamically
+# adds the Windows server to the Ansible inventory, downloads the
+# WinZip MSI package, performs a silent installation and directly
+# updates the corresponding ServiceNow task with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. INPUT VALIDATION:
+#    - Receives the target Windows server IP address.
+#    - Receives the role_name through AWX survey input.
+#    - Validates that both inputs are defined and non-empty.
+#
+# 2. DYNAMIC INVENTORY CREATION:
+#    - Adds the target Windows server to the dynamic inventory.
+#    - Creates the inventory group named 'windows'.
+#    - Configures WinRM connectivity using:
+#        * Port: 5985
+#        * Connection: WinRM
+#        * Authentication: NTLM
+#        * Server certificate validation: Ignore
+#
+# 3. ROLE EXECUTION:
+#    - Connects to the dynamically added Windows server.
+#    - Includes the Windows automation role specified by role_name.
+#    - Executes the tasks defined in the role's main.yml.
+#
+# 4. WINZIP INSTALLATION:
+#    - Creates the C:\Windows\Temp directory if it does not exist.
+#    - Downloads the WinZip MSI package using winzip_url.
+#    - Saves the downloaded package at winzip_path.
+#    - Installs WinZip silently using:
+#        /qn /norestart
+#    - Checks the installation task result.
+#
+# 5. SUCCESS HANDLING:
+#    - Displays a successful installation message.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the message:
+#      "Successfully installed of the winzip on <hostname>"
+#
+# 6. FAILURE HANDLING:
+#    - Executes the rescue block if an installation block task fails.
+#    - Displays the WinZip installation failure message.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the message:
+#      "winzip installation failed on <hostname>"
+#
+# 7. CLEANUP:
+#    - Executes the always block regardless of success or failure.
+#    - Removes the downloaded WinZip MSI package from the target
+#      Windows server using winzip_path.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. ip_addr:
+#    - Target Windows server IP address.
+#    - Used to dynamically add the Windows server to the inventory.
+#
+# 2. role_name:
+#    - Windows role name received through AWX survey input.
+#    - Determines which automation role should be executed.
+#    - Expected value: install_winzip
+#
+# 3. winzip_url:
+#    - URL from which the WinZip MSI package is downloaded.
+#
+# 4. winzip_path:
+#    - Destination path where the downloaded MSI package is stored.
+#
+# 5. ServiceNow configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint for the target task.
+#
+# 6. Windows connection credentials:
+#    - Windows authentication credentials required for WinRM access.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# snow_path:
+#    - Path to the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Message passed to the common ServiceNow task.
+#    - Contains the WinZip installation success or failure status.
+#
+# winzip_install:
+#    - Registered result of the WinZip installation task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - WinZip MSI package downloaded successfully.
+#    - WinZip installed silently on the target Windows server.
+#    - Success message displayed in Ansible execution output.
+#    - ServiceNow worknotes updated with installation success status.
+#
+# FAILURE:
+#    - Installation failure message displayed in Ansible output.
+#    - ServiceNow worknotes updated with installation failure status.
+#
+# CLEANUP:
+#    - Downloaded WinZip MSI package removed from the target server.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integration is performed directly from Ansible using the
+#   ansible.builtin.uri module.
+# - Uses HTTP PUT to update the ServiceNow work_notes field.
+# - Sends installation success or failure information.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Package Format    : MSI
+# - Installation      : Silent installation
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+
+- name: Validate the Ip address and roles 
+  hosts: localhost
+  gather_facts: false
+
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  
+  tasks:
+    - name: check ip address is defined properly defined or not 
+      ansible.builtin.assert:
+        that:
+          - ip_addr is defined
+          - ip_addr | length > 0
+
+        fail_msg: "Provide the  valid ip address "
+    
+    - name: "fail if role_name is not provided"
+      assert:
+        that:
+          - role_name is defined
+          - role_name | length > 0
+        fail_msg: "role_name must be provided via survey input."
+
+    - name: adding dynamic Windows host
+      ansible.builtin.add_host:
+        name: "{{ ip_addr }}"
+        groups: windows
+        ansible_port: 5985
+        ansible_connection: winrm
+        ansible_winrm_transport: ntlm
+        ansible_winrm_server_cert_validation: ignore
+        # ansible_user: "Administrator"
+        # ansible_password: "{{ windows_password }}"
+      no_log: true 
+    - name: "Show host added and which host"
+      debug:
+        msg: "Host '{{ip_addr}}' added to the dynamic inventory  "    
+
+- name: second play 
+  hosts: windows
+  gather_facts: false
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  tasks:
+    - name: Include role_name 
+      ansible.builtin.include_role:
+        name: '../../roles/Windows/{{ role_name }}/'

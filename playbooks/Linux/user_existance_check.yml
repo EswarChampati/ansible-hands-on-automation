@@ -1,0 +1,138 @@
+---
+
+#######################################################################
+# Use Case Name : Linux User Existence Check
+#
+# Purpose:
+#   To verify whether a specified local Linux user account exists
+#   on the target Linux server by querying the passwd database
+#   and report the result through ServiceNow worknotes.
+#
+# Use Case Flow:
+#   1. Execute the playbook against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Verify connectivity with the target Linux server.
+#   4. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the play.
+#   5. Validate that user_name is defined and non-empty.
+#   6. Query the complete local passwd database using the getent
+#      module.
+#   7. Register the retrieved user information in all_users.
+#   8. Check whether the requested username exists in the retrieved
+#      getent_passwd dictionary.
+#   9. Set the user_found variable:
+#        - User Exists     : If the username is found.
+#        - User not exists : If the username is not found.
+#  10. Update ServiceNow worknotes with the username and its
+#      existence status.
+#
+# Mandatory Inputs:
+#   user_name:
+#     Username of the Linux account whose existence needs to be
+#     verified.
+#
+# Target:
+#   Target_Host:
+#     Inventory host or group representing the target Linux server.
+#
+# Internal Variables:
+#   all_users:
+#     Registered output of the getent task.
+#     Contains the retrieved local passwd database entries.
+#
+#   user_found:
+#     Stores the final user existence result:
+#       - User Exists
+#       - User not exists
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# User Verification Details:
+#   Module       : ansible.builtin.getent
+#   Database     : passwd
+#   Lookup       : Complete passwd database
+#   Comparison   : user_name against getent_passwd keys
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure.
+#   - Reports whether the requested Linux user exists.
+#   - Includes the requested username and verification result.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.assert
+#   - ansible.builtin.getent
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.include_tasks
+#   - ansible.builtin.fail
+#   - block / rescue
+#   - Ansible gathered facts
+#   - Jinja2 conditional expression
+#   - ServiceNow REST API integration
+#
+# Output:
+#   user_found:
+#     Contains the user existence status.
+#
+# Important:
+#   - This playbook only checks user existence.
+#   - It does not create, modify, or delete Linux user accounts.
+#   - The check is based on the passwd database information
+#     returned by getent.
+#
+#######################################################################
+
+- name: Check user existed or not 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: no 
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  tasks: 
+      - block: 
+         - name: Check connection happens or not
+           ansible.builtin.wait_for_connection: 
+             delay: 5
+             timeout: 30
+           
+        rescue: 
+          - name: update to snow that connection failed
+            ansible.builtin.include_tasks: 
+              file: '{{snow_path}}'
+              apply:
+                  delegate_to: localhost
+            vars: 
+              snow_notes: "connection failed for the {{inventory_hostname}}"
+    
+          - name: Fail the play cause we cant to connect to the VM
+            ansible.builtin.fail:
+                msg: "Failing the play cuse we cant able to connect to the VM"
+        
+      - name: Check user_name is passed or not 
+        ansible.builtin.assert: 
+           that: 
+              - user_name is defined 
+              - user_name | trim | length > 0
+           fail_msg: "user_name is not defined properly"
+
+      - name: check user exists or not 
+        ansible.builtin.getent: 
+            database: passwd
+        register: all_users
+
+      - name: Set the fact that user exists or not 
+        ansible.builtin.set_fact: 
+           user_found: "{{'User Exists' if user_name in all_users.ansible_facts.getent_passwd else 'User not exists'}}" 
+           
+      - name: update to snow that user found or not 
+        ansible.builtin.include_tasks: 
+           file: '{{snow_path}}'
+           apply:
+              delegate_to: localhost
+        vars: 
+           snow_notes: "{{user_name}} - {{user_found}}"
+        

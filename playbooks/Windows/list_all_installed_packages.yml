@@ -1,0 +1,168 @@
+---
+
+#######################################################################
+# USE CASE NAME:
+# Automated Windows Installed Packages Inventory and ServiceNow
+# Worknotes Update
+#
+# PURPOSE:
+# This use case automates the collection of installed software package
+# information from a target Windows server using Ansible over WinRM.
+#
+# It validates Windows server connectivity, retrieves the list of
+# installed packages using PowerShell Get-Package, calculates the
+# total number of installed packages, and directly updates the
+# corresponding ServiceNow worknotes with the collected information.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Windows server through the
+#      'windows_host_admin' inventory group.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection to validate WinRM connectivity.
+#    - Initial delay: 5 seconds.
+#    - Connection timeout: 30 seconds.
+#
+# 3. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the target hostname and
+#      connectivity failure notification.
+#
+# 4. INSTALLED PACKAGE COLLECTION:
+#    - Executes the PowerShell Get-Package command using win_shell.
+#    - Retrieves the names of installed software packages.
+#    - Uses Select-Object -ExpandProperty Name to extract
+#      package names only.
+#    - Registers the command output in installed_packages.
+#
+# 5. PACKAGE COUNT AND DATA PROCESSING:
+#    - Uses stdout_lines to obtain the individual package names.
+#    - Calculates the total number of packages using the list length.
+#    - Converts the package list into formatted JSON using to_nice_json.
+#
+# 6. SERVICENOW WORKNOTES UPDATE:
+#    - Invokes the common ServiceNow task using snow_path.
+#    - Passes the total installed package count through snow_notes.
+#    - Includes the complete installed package list in JSON format.
+#    - Updates the corresponding ServiceNow worknotes directly.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. Target Windows Server:
+#    - Defined through the 'windows_host_admin' inventory group.
+#    - Identifies the Windows server from which packages are collected.
+#
+# 2. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 3. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# installed_packages:
+#    - Stores the output of the PowerShell Get-Package command.
+#    - Contains the installed package names in stdout_lines.
+#
+# installed_packages.stdout_lines:
+#    - List of individual installed package names.
+#
+# snow_notes:
+#    - Contains the total installed package count and package list.
+#    - Passed to the common ServiceNow worknotes task.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# - List of installed software package names.
+# - Total number of installed packages detected.
+# - Formatted JSON representation of installed packages.
+# - Windows server connectivity failure notification, if applicable.
+# - Installed package information posted to ServiceNow worknotes.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends the package count and complete package list.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Package Discovery : PowerShell Get-Package
+# - Command Execution : ansible.windows.win_shell
+# - Data Processing   : stdout_lines, length, to_nice_json
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+ - name: Check all the isntalled packages 
+   hosts: windows_host_admin
+  #  hosts: Windows_VM1
+   gather_facts: no
+   vars_files: 
+     - ../../group_vars/all.yml
+     - ../../group_vars/secrets.yml
+   vars:
+      ansible_connection: winrm
+      ansible_winrm_transport: ntlm
+      ansible_winrm_server_certs_validation: ignore
+      ansible_port: 5985
+   tasks: 
+    - block: 
+        - name: Check the connection 
+          ansible.builtin.wait_for_connection: 
+               delay: 5 
+               timeout: 30
+      rescue: 
+        - name: update to snow that connetion failed 
+          ansible.builtin.include_tasks: 
+              file: '{{snow_path}}'
+          vars: 
+              ansible_connection: local
+              snow_notes: "Connection failed with hte {{inventory_hostname}}"
+    
+
+    - name: Gather package facts using the win_shell module
+      ansible.windows.win_shell: Get-Package | Select-Object -ExpandProperty Name
+      register: installed_packages
+
+    # - debug:
+    #      var: installed_packages.stdout_lines
+
+    - name: Update to snow which are installed packages 
+      ansible.builtin.include_tasks: 
+          file: '{{snow_path}}'
+      vars: 
+          ansible_connection: local
+          snow_notes: "No of packages installed are {{installed_packages.stdout_lines | length }} 
+                         and packages are {{installed_packages.stdout_lines | to_nice_json}}"
+  

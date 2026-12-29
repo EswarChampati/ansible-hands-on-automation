@@ -1,0 +1,57 @@
+
+- name: Get the password length 
+  ansible.builtin.slurp:
+    src: '/etc/login.defs'
+  register: Password_login_details
+
+- name: Get the password length 
+  ansible.builtin.slurp:
+    src: '/etc/security/pwquality.conf'
+  register: Password_quality_details
+
+- name: check_details
+  ansible.builtin.set_fact: 
+      found_minimum_pass_length: "{{Password_login_details.content | b64decode | split('\n') | 
+                                    select('match', '^PASS_MIN_LEN') 
+                                  | list | first | split | last | int }}"
+                                  
+      found_maximum_pass_expiry: "{{Password_login_details.content | b64decode | split('\n') |
+                                    select ('match','^PASS_MAX_DAYS') 
+                                  | list| first| split | last | int}}"
+
+      found_password_class:  "{{Password_quality_details.content | b64decode | split('\n') | 
+                                select('search','minclass') 
+                              | list | last | split | last | int }}"
+
+      found_password_max_repeat: "{{Password_quality_details.content | b64decode | split('\n') | 
+                                    select('search','maxrepeat') 
+                                  | list | last| split | last | int }}"
+
+- name: debug
+  debug: 
+     msg: |
+         minimum password length {{found_minimum_pass_length}}
+         maximum days password expiry {{found_maximum_pass_expiry}}
+         maximum password class {{found_password_class}}
+         Maximum character password can repeat {{found_password_max_repeat}}
+
+
+- name: Calculate the compliance Report
+  ansible.builtin.set_fact: 
+      compliance_results:
+          - '{{found_minimum_pass_length | int >= minimum_pass_length  }}'   
+          - '{{ found_maximum_pass_expiry | int == maximum_pass_expiry  }}'
+          - '{{ found_password_class | int >= password_class  }}'
+          - '{{ found_password_max_repeat | int >= password_max_repeat  }}'
+
+- debug: 
+   var: compliance_results
+
+- name: Calculate the compliance Percentage
+  ansible.builtin.set_fact: 
+      compilance_percentage: "{{ 
+                                 ((compliance_results| select('truthy') | length) / (compliance_results| length))*100 | round(2)
+                              }}"
+
+# - debug:
+#     var: compilance_percentage

@@ -1,0 +1,187 @@
+---
+
+#######################################################################
+# Use Case Name : Linux Service Restart
+#
+# Purpose:
+#   To restart one or multiple Linux services on a target server
+#   based on the service names provided as input and update the
+#   corresponding ServiceNow ticket with the execution results.
+#
+# Use Case Flow:
+#   1. Execute the playbook against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Verify connectivity with the target Linux server.
+#   4. If the connection fails:
+#        - Fail the playbook execution.
+#   5. Validate that the services variable is defined and non-empty.
+#   6. Convert the supplied service input into a list:
+#        - If services is a string, split it using commas.
+#        - Remove leading and trailing spaces.
+#        - Remove empty service names.
+#        - If services is already a list, use it directly.
+#   7. Loop through services_to_restart.
+#   8. Restart each service using the Ansible service module.
+#   9. Execute the restart operation with privilege escalation.
+#  10. If all service restart tasks complete successfully:
+#        - Update ServiceNow worknotes with the service list.
+#  11. If any service restart task fails:
+#        - Extract the individual service execution results.
+#        - Separate successful and failed services.
+#        - Capture the service name and corresponding status/message.
+#        - Update ServiceNow worknotes with both result lists.
+#
+# Mandatory Inputs:
+#   services:
+#     One or multiple Linux service names to restart.
+#
+#     Supported input formats:
+#       Single service:
+#         sshd
+#
+#       Multiple services as a comma-separated string:
+#         sshd,cron,nginx
+#
+#       Multiple services as a YAML list:
+#         - sshd
+#         - cron
+#         - nginx
+#
+# Internal Variables:
+#   services_to_restart:
+#     Normalized list of service names to restart.
+#
+#   service_restart_result:
+#     Registered output of the service restart loop.
+#     Contains individual execution results for each service.
+#
+#   success_services:
+#     List of services whose restart tasks completed successfully.
+#
+#   failed_services:
+#     List of services whose restart tasks failed.
+#
+#   each_service_restarted:
+#     Custom loop variable used to process individual service
+#     restart results during failure handling.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# Service Restart Details:
+#   Module       : ansible.builtin.service
+#   Action       : Restart
+#   State        : restarted
+#   Privilege    : become: true
+#   Execution    : Loop through services_to_restart
+#
+# ServiceNow Integration:
+#   - On complete success, sends the list of restarted services.
+#   - If the restart block fails, sends separate successful and
+#     failed service details.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.fail
+#   - ansible.builtin.assert
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.service
+#   - ansible.builtin.include_tasks
+#   - block / rescue
+#   - Looping and registered task results
+#   - Jinja2 filters:
+#       split
+#       map
+#       trim
+#       reject
+#       default
+#
+# Output:
+#   success_services:
+#     Details of services that completed successfully.
+#
+#   failed_services:
+#     Details of services that failed during restart.
+#
+# Important:
+#   - The playbook restarts services; it does not install or configure
+#     them.
+#   - If the connection fails, the playbook fails without updating
+#     ServiceNow in the connection rescue block.
+#   - ServiceNow is updated after the restart operation or during
+#     restart failure handling.
+#
+#######################################################################
+
+- name: restart Service
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: no
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  tasks: 
+     - block: 
+        - name: wait until teh connection happens 
+          ansible.builtin.wait_for_connection: 
+              delay: 5
+              timeout: 30
+       rescue: 
+        - name: fail the  play  if connection dont happens  
+          ansible.builtin.fail: 
+            msg: "Failing due to the connection is happening"
+          
+     - name: Check the service is defined or not 
+       ansible.builtin.assert: 
+          that: 
+            - services is defined
+            - services | length > 0
+          fail_msg: "services is not defined" 
+          success_msg: "services passed the test"
+        
+     - name: extract the serivce list in list format
+       ansible.builtin.set_fact: 
+          services_to_restart: "{{ services.split(',') | map('trim') | reject('equalto','') 
+                                    if services is string  
+                                  else services }}"
+        
+    #  - name: lets see what inside the service list
+    #    ansible.builtin.debug:
+    #         msg: "{{ services_to_restart }}"
+        
+     - block: 
+          - name: Restart the each service in the services_to_restart variable
+            ansible.builtin.service: 
+                name: "{{item}}"
+                state: restarted
+            loop: "{{services_to_restart}}"
+            register: service_restart_result
+            become: true
+        
+
+          - name: update to service now that services restarted
+            ansible.builtin.include_tasks:
+                file: '{{snow_path}}'
+                apply:
+                   delegate_to: localhost
+            vars: 
+               snow_notes: "All these {{ services_to_restart }} restarted successfully"
+       rescue: 
+
+          - name: extract what are the services failed
+            ansible.builtin.set_fact: 
+              success_services: "{{ success_services | default([]) + ([{'service_name': each_service_restarted.item, 'status': each_service_restarted.msg | default('Successfully restarted') }] if (not each_service_restarted.failed) else []) }}"
+              failed_services: "{{ failed_services | default([]) + ([{'service_name': each_service_restarted.item, 'status': each_service_restarted.msg | default('Unknown Error') }] if each_service_restarted.failed else []) }}"
+            loop: "{{ service_restart_result.results }}"
+            loop_control: 
+              loop_var: each_service_restarted
+            
+          - name: update to service now that which failed/success 
+            ansible.builtin.include_tasks:
+                file: '{{snow_path}}'
+                apply:
+                   delegate_to: localhost
+            vars: 
+               snow_notes:  "Success_services--{{success_services}}
+                                  Failed_services---{{failed_services}}"

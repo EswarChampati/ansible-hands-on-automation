@@ -1,0 +1,7 @@
+---
+
+ctask_sysid: "***********************"
+snow_url: "{{url}}/{{ctask_sysid}}"
+
+winzip_url: "https://download.winzip.com/winzip270-64.msi"
+winzip_path: "C:\\Windows\\Temp\\winzip.msi"

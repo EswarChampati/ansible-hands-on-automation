@@ -1,0 +1,158 @@
+---
+
+#######################################################################
+# Use Case Name : Linux - List Files Older Than 7 Days
+#
+# Purpose:
+#   To identify files inside a user-provided directory on a target
+#   Linux server that have not been modified for the last 7 days
+#   and report their names in the corresponding ServiceNow ticket.
+#
+# Use Case Flow:
+#   1. Execute the playbook against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Verify connectivity with the target Linux server.
+#   4. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the play.
+#   5. Validate that directory_path is defined and non-empty.
+#   6. Search the specified directory using the Ansible find module.
+#   7. Identify files with a modification age of 7 days or more.
+#   8. Register the complete file information in List_of_files.
+#   9. Extract the files array into list_of_files.
+#  10. Loop through the matching files and extract only their
+#      base filenames, removing the directory path.
+#  11. Store the extracted filenames in list_of_paths.
+#  12. Update ServiceNow worknotes with the directory path and
+#      the filenames identified by the search.
+#
+# Mandatory Inputs:
+#   directory_path:
+#     Absolute or relative directory path on the target Linux server
+#     in which older files must be searched.
+#
+# Target:
+#   Target_Host:
+#     Inventory group or host against which the playbook executes.
+#
+# Internal Variables:
+#   List_of_files:
+#     Registered output from the ansible.builtin.find task.
+#     Contains information about files matching the age condition.
+#
+#   list_of_files:
+#     Stores the files array extracted from List_of_files.files.
+#
+#   list_of_paths:
+#     Stores only the base filenames extracted from each matching
+#     file path using the basename filter.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# File Search Criteria:
+#   Search Directory : {{ directory_path }}
+#   Age              : 7 days
+#   Age Reference    : File modification time (mtime)
+#   Search Result    : Files matching the age condition
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure through worknotes.
+#   - Reports the directory path and matching filenames after
+#     successful file discovery.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.assert
+#   - ansible.builtin.find
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.include_tasks
+#   - ansible.builtin.debug
+#   - block / rescue
+#   - basename filter
+#   - Dynamic variable handling
+#   - ServiceNow REST API integration
+#
+# Output:
+#   list_of_paths:
+#     List of filenames matching the 7-day age condition.
+#
+# Important:
+#   - This playbook only lists matching files.
+#   - It does not delete, move, or modify the identified files.
+#   - The rescue block for the file discovery section only displays
+#     a debug message; it does not update ServiceNow with the error.
+#
+#######################################################################
+
+- name: list all files inside given directory whose are older than 7 days from today
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  gather_facts: false 
+
+  tasks: 
+    - block: 
+        - name: check connection is happpening is not
+          ansible.builtin.wait_for_connection: 
+              delay: 5
+              timeout: 30
+      
+      rescue: 
+        - name: Send the snow ticket if the connection is failed 
+          ansible.builtin.include_tasks:
+              file: '{{snow_path}}'
+              apply:
+                 delegate_to: localhost
+          vars: 
+             snow_notes: "connection failed to establised to VM {{inventory_hostname}}"
+ 
+        - name: Fail the play
+          ansible.builtin.fail: 
+                msg: "Failing the play cause cant able to connect to the VM"
+
+    - name: Check the directory_path is mentioned in the survey vars_files
+      ansible.builtin.assert: 
+        that: 
+          - directory_path is defined 
+          - directory_path | trim | length > 0
+        fail_msg: directory_path is not given 
+        success_msg: directory_msg is defined
+
+    - block: 
+        - name: get list of all files 
+          ansible.builtin.find: 
+            paths: "{{directory_path}}"
+            age: 7d
+          register: List_of_files
+          
+        # - debug: 
+        #      msg: "{{List_of_files.files}}"
+    
+        - name: extract all the files related info
+          set_fact: 
+            list_of_files: "{{List_of_files.files}}"
+
+        - name: extract only the file name from the total files info and also trim the path 
+          set_fact: 
+              list_of_paths: "{{ list_of_paths | default([]) + [ item.path | ansible.builtin.basename ] }}"
+          loop: "{{list_of_files}}"
+
+        # - debug: 
+        #      msg: "{{list_of_paths}}"
+        
+        - name: Set the list of the files name to the snow 
+          ansible.builtin.include_tasks: 
+              file: '{{snow_path}}'
+              apply: 
+                delegate_to: localhost
+          vars: 
+             snow_notes: "Files in the {{directory_path}} which are older than 7 days are {{list_of_paths}}"
+
+      rescue: 
+         - name: failed block 
+           ansible.builtin.debug: 
+              msg: "There is the error in the network request " 

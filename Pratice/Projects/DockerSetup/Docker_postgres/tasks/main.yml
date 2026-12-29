@@ -1,0 +1,51 @@
+---
+- block: 
+    - block: 
+      - name: Check connection is happpening or not 
+        ansible.builtin.wait_for_connection:
+            delay: 2
+            timeout: 60
+
+      rescue: 
+        - name: Update to snow that connection failed 
+          ansible.builtin.include_tasks: 
+              file: './../../../../common/snow.yml'
+              apply: 
+                 delegate_to: localhost
+          vars: 
+            snow_notes: "Error - {{ansible_failed_result.msg}}"
+      
+        - meta: end_play
+
+
+    - name: lets do the gather_facts 
+      ansible.builtin.setup:
+
+    - block: 
+       - name: This playbook is not compatible for the other distribution
+         ansible.builtin.include_tasks: 
+              file: './../../../../common/snow.yml'
+              apply: 
+                 delegate_to: localhost
+         vars: 
+             snow_notes: "Error playbook is compatible for the  ubuntu only"
+
+       - meta: end_play
+      when: ansible_distribution != 'Ubuntu' 
+
+    - name: Include the docker setup 
+      ansible.builtin.include_tasks: 
+           file: "docker-setup.yml"
+
+    - debug: 
+            msg: "Docker installed successfully"
+
+    - name: Include the postgres file
+      ansible.builtin.include_tasks: 
+           file: "postgres.yml"
+
+    - debug: 
+            msg: "postgres done successfully"
+  rescue: 
+      - debug: 
+          msg: "{{ansible_failed_result.msg}}"

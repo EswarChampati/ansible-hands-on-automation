@@ -1,0 +1,19 @@
+  - block:
+      - name: wait until the connetion happens 
+        ansible.builtin.wait_for_connection: 
+        delay: 3
+        timeout: 30
+     
+         
+    rescue: 
+      - name: update to snow that connetion failed 
+        ansible.builtin.include_tasks: 
+            file: '../../../../common/snow.yml'
+            apply: 
+               delegate_to: localhost
+        vars: 
+            snow_notes: "{{lookup('template','snow_things.yml')}}"
+            status_code: 0
+            iautomate_success: "Connection failed with hte {{inventory_hostname}}"
+     
+      - meta: end_play

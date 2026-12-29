@@ -1,0 +1,16 @@
+- name: Common Snow accross the multiple plays
+  ansible.builtin.uri: 
+     url: '{{snow_url}}'
+     user: '{{Username_SNOW}}'
+     password: '{{Password_SNOW}}'
+     method: PUT
+     force_basic_auth: yes
+     validate_certs: no
+     status_code: 200
+     body_format: json
+     body: 
+       work_notes: '{{snow_notes}}'
+  register: snow_result
+  until: snow_result.status == 200
+  delay: 2
+  retries: 4

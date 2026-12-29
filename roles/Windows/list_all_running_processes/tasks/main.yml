@@ -1,0 +1,23 @@
+---
+# tasks file for list_all_running_processes
+    - name: chcekc the connectio nis happening or not 
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+      
+    - name: all running processes
+      ansible.windows.win_service_info:
+      register: services_info
+ 
+    - ansible.builtin.set_fact:
+        running_services: "{{ running_services | default([]) + (['Service name: ' + item.name] if item.state=='started' else []) }}"
+      loop: "{{ services_info.services }}"
+
+    - name: update to snow that connection cant able to established
+      ansible.builtin.include_tasks: 
+          file: '../{{snow_path}}'
+          apply: 
+             delegate_to: localhost
+      vars:
+         "snow_notes": "{{ running_services | to_nice_json}}"
+
+      

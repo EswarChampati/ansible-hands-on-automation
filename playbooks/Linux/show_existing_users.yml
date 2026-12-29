@@ -1,0 +1,122 @@
+---
+
+#######################################################################
+# Use Case Name : Linux - Show Existing Users
+#
+# Purpose:
+#   To retrieve all user accounts available through the target Linux
+#   server's passwd database, extract their usernames, and report
+#   the complete username list through ServiceNow worknotes.
+#
+# Use Case Flow:
+#   1. Execute the playbook against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Verify connectivity with the target Linux server.
+#   4. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the playbook.
+#   5. If the connection succeeds:
+#        - Query the passwd database using the getent module.
+#        - Retrieve all available user account entries.
+#   6. Register the retrieved information in users_info.
+#   7. Extract only the username keys from getent_passwd.
+#   8. Store the extracted usernames in users_list.
+#   9. Update ServiceNow worknotes with the complete username list.
+#
+# Mandatory Inputs:
+#   Target_Host:
+#     Inventory host or group representing the target Linux server.
+#
+# Internal Variables:
+#   users_info:
+#     Registered output of the getent task.
+#     Contains the retrieved passwd database information.
+#
+#   users_list:
+#     Stores the usernames extracted from the getent_passwd
+#     dictionary keys.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# User Discovery Details:
+#   Module       : ansible.builtin.getent
+#   Database     : passwd
+#   Lookup       : All available passwd database entries
+#   Extraction   : getent_passwd.keys()
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure.
+#   - Reports the complete extracted username list after
+#     successful user discovery.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.getent
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.include_tasks
+#   - ansible.builtin.fail
+#   - block / rescue
+#   - Ansible gathered facts
+#   - Jinja2 keys filter
+#   - ServiceNow REST API integration
+#
+# Output:
+#   users_list:
+#     List of usernames retrieved from the passwd database.
+#
+# Important:
+#   - This playbook only retrieves and displays user account names.
+#   - It does not create, modify, or delete user accounts.
+#   - The user information is obtained through the configured
+#     Name Service Switch (NSS) sources, not necessarily only
+#     the local /etc/passwd file.
+#
+#######################################################################
+
+- name: Show all existing users 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  gather_facts: false
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  tasks: 
+      - block: 
+        - name: check connection is happening is not 
+          ansible.builtin.wait_for_connection: 
+              delay: 5
+              timeout: 30
+
+        rescue:
+          - name: update to snow if the connection fail
+            ansible.builtin.include_tasks: 
+              file: '{{snow_path}}'
+              apply:
+                  delegate_to: localhost
+            vars: 
+              snow_notes: "Connection to VM - {{inventory_hostname}} failed"
+
+           
+          - name: Fail the playbook cause we cant connect
+            ansible.builtin.fail: 
+                msg: "wre are failing cause we cant able to connect"
+
+      - name: Get all users of the VM
+        ansible.builtin.getent:
+           database: passwd
+        register: users_info
+
+      - name: extract the user names 
+        ansible.builtin.set_fact: 
+           users_list: "{{users_info.ansible_facts.getent_passwd.keys()}}"
+        
+      - name: update to snow if the connection fail
+        ansible.builtin.include_tasks: 
+             file: '{{snow_path}}'
+             apply:
+                delegate_to: localhost
+        vars: 
+             snow_notes: "Users of the vm are {{users_list}}"
+      

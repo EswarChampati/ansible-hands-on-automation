@@ -1,0 +1,207 @@
+--- 
+#######################################################################
+# USE CASE NAME:
+# Automated Windows Service Restart with ServiceNow Worknotes Update
+#
+# PURPOSE:
+# This use case automates the restart of a specified Windows service
+# on a target Windows server using Ansible over WinRM.
+#
+# It validates server connectivity, verifies the service_name input,
+# restarts the requested Windows service, and directly updates the
+# corresponding ServiceNow worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. INPUT COLLECTION:
+#    - Identifies the target Windows server from the
+#      'windows_host_admin' inventory group.
+#    - Receives the Windows service name through the service_name
+#      survey input.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection to validate WinRM connectivity.
+#    - Initial delay: 5 seconds.
+#    - Connection timeout: 60 seconds.
+#
+# 3. CONNECTIVITY FAILURE HANDLING:
+#    - If connectivity fails, executes the rescue block.
+#    - Updates ServiceNow worknotes with the connection failure
+#      information and target hostname.
+#    - Explicitly fails the playbook execution.
+#
+# 4. SERVICE NAME VALIDATION:
+#    - Validates whether service_name is defined.
+#    - Checks whether the supplied service name is non-empty.
+#    - Stops execution if the service_name input is invalid.
+#
+# 5. WINDOWS SERVICE RESTART:
+#    - Uses the ansible.windows.win_service module.
+#    - Identifies the service using the supplied service_name.
+#    - Restarts the specified Windows service using state: restarted.
+#
+# 6. SUCCESS HANDLING:
+#    - Displays a successful service restart message.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the service name and restart status.
+#
+# 7. FAILURE HANDLING:
+#    - Executes the rescue block if the service restart block fails.
+#    - Displays a service restart failure message.
+#    - Updates ServiceNow worknotes with the service name,
+#      target hostname and failure information.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. service_name:
+#    - Name of the Windows service to be restarted.
+#    - Received through the AWX survey input.
+#    - Example: Spooler
+#
+# 2. Target Windows Server:
+#    - Defined through the 'windows_host_admin' inventory group.
+#    - Identifies the server where the service restart is performed.
+#
+# 3. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# service_name:
+#    - Identifies the Windows service being restarted.
+#
+# inventory_hostname:
+#    - Identifies the target Windows server.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# snow_notes:
+#    - Contains the service restart success or failure message.
+#    - Passed to the common ServiceNow task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - Requested Windows service restarted successfully.
+#    - Success message displayed in Ansible execution output.
+#    - Service restart status updated in ServiceNow worknotes.
+#
+# FAILURE:
+#    - Windows connectivity failure notification, if connection fails.
+#    - Service restart failure notification, if restart operation fails.
+#    - Failure details updated in ServiceNow worknotes.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends success or failure notifications for the service restart.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Service Management: ansible.windows.win_service
+# - Connectivity Test : wait_for_connection
+# - Input Validation  : ansible.builtin.assert
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+- name:  restart a Windows service spooler
+  hosts: windows_host_admin
+  # hosts: Windows_VM1
+  gather_facts: no 
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  vars: 
+      # ansible_user: "Administrator"
+      # ansible_password: "{{windows_password}}"
+      ansible_winrm_transport: ntlm
+      ansible_winrm_server_certs_validation: ignore
+      ansible_port: 5985
+      ansible_connection: winrm 
+  tasks: 
+      - block: 
+          - name: check the connection is happening or not
+            ansible.builtin.wait_for_connection: 
+                delay: 5
+                timeout: 60
+
+        rescue:
+          - name: update to snow that connection cant able to established
+            ansible.builtin.include_tasks:
+              file: '{{snow_path}}'
+            vars:
+              ansible_connection: local
+              snow_notes:  "connection failed for the linux VM  {{inventory_hostname}}"
+          
+          - name: Fail the task
+            ansible.builtin.fail: 
+                msg: "Failing the tasks cause it cant connect to the Windows VM"
+      
+      - name: Check the service_name is mentioned in the survey vars
+        ansible.builtin.assert: 
+           that: 
+              - service_name is defined
+              - service_name | trim | length > 0
+           fail_msg: "Service_name is not defined properly"
+           success_msg: "Service_name passed the test"
+
+      - block: 
+          - name: Restart the service
+            ansible.windows.win_service: 
+                name: "{{service_name}}"
+                state: restarted
+            
+          - name: Print that service restarted successfully
+            ansible.builtin.debug: 
+                msg: "Successfully restarted the service"
+            
+          - name: sent to snow that service restarted successfully 
+            ansible.builtin.include_tasks: 
+               file: '{{snow_path}}'
+
+            vars:
+                ansible_connection: local
+                snow_notes: "{{service_name}} restarted successfully"
+            
+        rescue: 
+          - name: Failed to restart the service 
+            ansible.builtin.debug: 
+               msg: "{{service_name}} failed to restart "
+
+          - name: update to snow that Service restart failed
+            ansible.builtin.include_tasks:
+              file: '{{snow_path}}'
+              apply: 
+                 vars:
+                    ansible_connection: local
+                    snow_notes:  "Failed to restart the service - {{service_name}} on the {{inventory_hostname}}"

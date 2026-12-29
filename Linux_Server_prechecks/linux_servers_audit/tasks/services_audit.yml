@@ -1,0 +1,47 @@
+---
+- name:  Gather Service Facts
+  ansible.builtin.service_facts:
+
+# ansible_facts:
+#   services:
+#     sshd:
+#       state: running
+#       enabled: true
+#     cron:
+#       state: stopped
+#       enabled: false
+#     firewalld:
+#       state: running
+#       enabled: true
+
+#       - key: sshd
+#   value:
+#     state: running
+#     enabled: true
+# - key: cron
+#   value:
+#     state: stopped
+#     enabled: false
+# - key: firewalld
+#   value:
+#     state: running
+#     enabled: true
+
+
+- name: Extract Running Service Names
+  ansible.builtin.set_fact:
+    running_services_list: "{{ ansible_facts.services | dict2items | selectattr('value.state', 'equalto', 'running') | map(attribute='key') | list }}"
+  
+
+- name:  Append Running Services Audit to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |
+      5. RUNNING SERVICES:
+         - Total Active (Running) Services: {{ running_services_list | length }}
+         - List of Running Services:
+           {% for service in running_services_list %}
+           * {{ service }}
+           {% endfor %}
+  delegate_to: localhost

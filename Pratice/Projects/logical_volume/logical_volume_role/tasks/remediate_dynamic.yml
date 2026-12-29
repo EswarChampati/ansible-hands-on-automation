@@ -1,0 +1,98 @@
+  - block: 
+      # - debug: 
+      #     msg: "{{current_disk_item}}"
+
+      # /dev/mapper/vg_name-lvname
+      - name: Get the volume Group name and logical volume name 
+        ansible.builtin.set_fact: 
+            dynamic_vg: "{{ (current_disk_item.device | basename).split('-')[0] }}"
+            dynamic_lv: "{{ (current_disk_item.device | basename).split('-')[1] }}"   
+       
+
+
+      - name: set variable of total space available 
+        ansible.builtin.set_fact: 
+            vg_avail_size_before: "{{ansible_lvm.vgs[dynamic_vg].free_g}}"
+
+      - debug: 
+          var: vg_avail_size_before
+
+      - debug: 
+          var: add_size
+
+      - block: 
+            - name: Update to snow that Capacity alert 
+              ansible.builtin.include_tasks: 
+                  file: '../../../../common/snow.yml'
+                  apply:   
+                      delegate_to: localhost
+              vars: 
+                  snow_notes: "{{lookup('template','snow_things.yml')}}"
+                  status_code: -2
+                  iautomate_success: |
+                    Capacity alert that Expansion size - {{add_size}} is more than the available size of the volume group - {{vg_avail_size_before}}G  
+
+            - meta: end_play
+
+        when: (vg_avail_size_before | float) < (add_size | replace('G', '') | replace('g', '') | float)
+
+
+      - name: Update SNOW with Pre-Remediation Stats
+        ansible.builtin.include_tasks: 
+            file: '../../../../common/snow.yml'
+            apply: 
+               delegate_to: localhost
+        vars: 
+            snow_notes: "{{ lookup('template', 'snow_things.yml') }}"
+            status_code: 1 
+            iautomate_success: | 
+                CRITICAL DISK DETECTED - ATTEMPTING FIX
+                --------------------------------------------------
+                Target: {{ dynamic_lv }} (on {{ dynamic_vg }})
+                
+                Current Status (Before Fix):
+                - VG Available Space: {{ vg_avail_size_before }}G
+                - Current Filesystem Usage: {{ ((current_disk_item.size_total - current_disk_item.size_available) / current_disk_item.size_total * 100) | int }}%
+                --------------------------------------------------
+
+      - name: Extend the Logical Volume and Filesystem
+        community.general.lvol:
+          vg: "{{dynamic_vg}}"              
+          lv: "{{dynamic_lv}}"              
+          size: "+{{ add_size }}"    
+          resizefs: true
+        become: true
+      
+      - name: Gather Facts
+        setup: 
+        become: true
+
+      - name: set variable of total space available 
+        ansible.builtin.set_fact: 
+            vg_avail_size_after: "{{ansible_lvm.vgs[dynamic_vg].free_g}}"
+  
+      - name: Get fresh filesystem stats for {{ current_disk_item.mount }}
+        ansible.builtin.set_fact:
+          new_disk_stats: "{{ ansible_mounts | selectattr('mount', 'equalto', current_disk_item.mount) | first }}"
+
+          
+      - name: Update SNOW with Success and New Stats
+        ansible.builtin.include_tasks: 
+            file: '../../../../common/snow.yml'
+            apply: 
+              delegate_to: localhost
+        vars: 
+            snow_notes: "{{ lookup('template', 'snow_things.yml') }}"
+            status_code: 1 
+            iautomate_success: | 
+                REMEDIATION SUCCESSFUL
+                --------------------------------------------------
+                Target: {{ dynamic_lv }} (on {{ dynamic_vg }})
+                Action: Extended by {{ add_size }}
+                
+                Current Status:
+                - VG Remaining Free Space: {{ vg_avail_size_after }}G
+                - New Filesystem Usage: {{ ((new_disk_stats.size_total - new_disk_stats.size_available) / new_disk_stats.size_total * 100) | int }}%
+                --------------------------------------------------
+
+    when: "'mapper' in current_disk_item.device"

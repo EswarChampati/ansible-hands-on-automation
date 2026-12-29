@@ -1,0 +1,174 @@
+---
+
+#######################################################################
+# Use Case Name : Linux Directory Creation
+#
+# Purpose:
+#   To create a directory under the specified base path on a target
+#   Linux server using Ansible. The playbook dynamically adds the
+#   target server to the inventory, validates connectivity, creates
+#   the requested directory, and updates the corresponding ServiceNow
+#   ticket with the execution status.
+#
+# Use Case Flow:
+#   1. Execute the first play on localhost.
+#   2. Validate the target IP address (ip_addr).
+#   3. Validate the directory name (directory_name).
+#   4. Dynamically add the target Linux server to the linux group.
+#   5. Execute the second play against the dynamically added host.
+#   6. Wait for the target Linux server connection.
+#   7. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Stop the play execution.
+#   8. If the connection succeeds:
+#        - Create the requested directory under /var/tmp.
+#        - Register the directory creation result.
+#   9. If the directory is newly created:
+#        - Update ServiceNow worknotes with the success message.
+#  10. If directory creation fails:
+#        - Update ServiceNow worknotes with the failure reason.
+#  11. In the always block:
+#        - Delete the directory only if it was newly created.
+#
+# Mandatory Inputs:
+#   ip_addr:
+#     IP address of the target Linux server.
+#
+#   directory_name:
+#     Name of the directory to be created under the base path.
+#
+# Internal Variables:
+#   path_to_create_directory:
+#     Base directory path where the requested directory is created.
+#     Default value: /var/tmp
+#
+#   directory_creation_result:
+#     Registered output of the directory creation task.
+#     The changed attribute is used to determine whether the directory
+#     was newly created.
+#
+#   snow_path:
+#     Path to the common ServiceNow worknotes update task.
+#
+# ServiceNow Integration:
+#   - Uses the common ServiceNow task through include_tasks.
+#   - Updates worknotes when the target server connection fails.
+#   - Updates worknotes when directory creation succeeds.
+#   - Updates worknotes with the failure reason when directory
+#     creation fails.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.assert
+#   - ansible.builtin.add_host
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.file
+#   - ansible.builtin.include_tasks
+#   - block / rescue / always
+#   - Dynamic inventory
+#   - ServiceNow REST API integration
+#
+# Directory Details:
+#   Base Path : /var/tmp
+#   Full Path : /var/tmp/{{ directory_name }}
+#   Permission: 0777
+#   State     : directory
+#
+# Cleanup:
+#   - The always block removes the directory only when the creation
+#     task reports changed: true.
+#   - An existing directory is not deleted by this condition.
+#
+#######################################################################
+
+- name: Create directory task
+  hosts: localhost   
+  gather_facts: false
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+
+  tasks: 
+      - name: Check the ip addr is proper format or not 
+        ansible.builtin.assert:
+          that: 
+            - ip_addr is defined
+            - ip_addr | length > 0 
+            # - ip_addr | ansible.utils.ipv4
+
+          fail_msg: Pass the IP address in the proper format 
+          success_msg: IP address pass the condition
+
+      - name: Check dirctory name is mentione or not 
+        ansible.builtin.assert:
+          that: 
+            - directory_name is defined 
+            - directory_name | trim | length > 0 
+  
+      - name: add host dynamically 
+        ansible.builtin.add_host: 
+              group: linux
+              name: "{{ip_addr}}"
+        changed_when: false 
+    
+
+- name: Second paly 
+  hosts: linux
+  vars_files:
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml 
+  vars: 
+    - path_to_create_directory: '/var/tmp'
+  gather_facts: no
+  tasks: 
+    - block: 
+        - name: Waiting for the connection 
+          ansible.builtin.wait_for_connection: 
+                    delay: 5
+                    timeout: 30 
+     
+      rescue: 
+        - name: Send the snow ticket if the connection is failed 
+          ansible.builtin.include_tasks:
+             file: '{{snow_path}}'
+             apply: 
+                delegate_to: localhost
+          vars: 
+              snow_notes: "Cant able to establish the VM - {{inventory_hostname}} connection "
+
+        - name: end the play when connection failed 
+          fail: 
+            msg: "Connection is failed to connected"
+          
+    - block: 
+        - name: Create the directory 
+          ansible.builtin.file:
+              path: '{{path_to_create_directory}}/{{directory_name}}'
+              state: directory
+              mode: "0777"
+          register: directory_creation_result
+
+        - name: Send the snow ticket if that directory created 
+          ansible.builtin.include_tasks:
+             file: '{{snow_path}}'
+             apply: 
+                delegate_to: localhost
+          vars: 
+            snow_notes: 'diretory created successfully under the {{path_to_create_directory}}/{{directory_name}}'
+          when:  directory_creation_result.changed      
+
+      rescue:
+        - name: Send the snow ticket if the directory creation failed 
+          ansible.builtin.include_tasks:
+             file: '{{snow_path}}'
+             apply: 
+                delegate_to: localhost
+          vars: 
+            snow_notes: "diretory creation failed cause {{ansible_failed_result.msg}}"
+
+      always:
+        - name: Delete the if it is newly created 
+          ansible.builtin.file:
+            path: '{{path_to_create_directory}}/{{directory_name}}'
+            state: absent
+          when: directory_creation_result.changed

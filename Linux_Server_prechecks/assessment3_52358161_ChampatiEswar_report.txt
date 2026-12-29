@@ -1,0 +1,180 @@
+============================================================
+GLOBAL SYSTEM AUDIT REPORT
+Generated on (IST): 2025-12-18 22:16:33
+============================================================
+
+
+############################################################
+SECTION: INCOMPATIBILITY NOTICE (IPv6)
+The following hosts were skipped (AWX Unsupported):
+- 2001:db8::1
+- fe80::1
+############################################################
+
+------------------------------------------------------------
+HOST DETAIL: ***.***.1.10
+Status: FAILED - UNREACHABLE
+Audit Time (IST): 2025-12-18 22:17:10
+Notice: Skipping audit as host is not responding on port 22.
+------------------------------------------------------------
+
+------------------------------------------------------------
+HOST DETAIL: ***.***.202.8
+OPERATING SYSTEM: Ubuntu 24.04
+STATUS: SUCCESS - REACHABLE
+AUDIT TIME (IST): 2025-12-18 22:17:21
+
+1. LOCAL USERS:
+  - Total Local Accounts Found: 50
+  - Normal Users (UID >= 1000): 1
+  - System Users (UID < 1000): 49
+
+2. MOUNTPOINTS & DISK SPACE:
+  - Total Mountpoints Found: 1
+    - / | Total: 24.44GB | Avail: 13.44GB (55.0% Free)
+  
+3. VOLUME GROUPS (LVM):
+   - Total VGs Found: 0
+         - No LVM Volume Groups detected.
+   
+4. LAST REBOOT TIME:
+   - System Booted On: 2025-12-18 22:16:40 IST
+
+5. RUNNING SERVICES:
+   - Total Active (Running) Services: 50
+   - List of Running Services:
+          * alsa-utils
+          * apparmor
+          * cron
+          * cups
+          * dbus
+          * docker
+          * gdm3
+          * kerneloops
+          * kmod
+          * openvpn
+          * plymouth-log
+          * procps
+          * ssh
+          * sysstat
+          * ufw
+          * accounts-daemon.service
+          * avahi-daemon.service
+          * colord.service
+          * containerd.service
+          * cron.service
+          * cups-browsed.service
+          * cups.service
+          * dbus.service
+          * docker.service
+          * fprintd.service
+          * gdm.service
+          * geoclue.service
+          * gnome-remote-desktop.service
+          * kerneloops.service
+          * ModemManager.service
+          * NetworkManager.service
+          * packagekit.service
+          * polkit.service
+          * power-profiles-daemon.service
+          * rsyslog.service
+          * rtkit-daemon.service
+          * ssh.service
+          * switcheroo-control.service
+          * systemd-hostnamed.service
+          * systemd-journald.service
+          * systemd-localed.service
+          * systemd-logind.service
+          * systemd-oomd.service
+          * systemd-resolved.service
+          * systemd-timesyncd.service
+          * systemd-udevd.service
+          * upower.service
+          * user@1000.service
+          * user@120.service
+          * wpa_supplicant.service
+     
+
+6. PERFORMANCE UTILIZATION:
+    - Current CPU Utilization (Load Avg): 3.689453125
+    - Current Memory Utilization: 11.07%
+    - Notice: A System Load higher than 4 (Total Cores) indicates CPU saturation.
+
+------------------------------------------------------------
+
+------------------------------------------------------------
+HOST DETAIL: ***.***.202.10
+OPERATING SYSTEM: RedHat 8.5
+STATUS: SUCCESS - REACHABLE
+AUDIT TIME (IST): 2025-12-18 22:18:23
+
+1. LOCAL USERS:
+  - Total Local Accounts Found: 46
+  - Normal Users (UID >= 1000): 1
+  - System Users (UID < 1000): 45
+
+2. MOUNTPOINTS & DISK SPACE:
+  - Total Mountpoints Found: 3
+    - / | Total: 16.99GB | Avail: 12.38GB (72.9% Free)
+    - /home/ansible/Temporary | Total: 1.99GB | Avail: 1.0GB (50.4% Free)
+    - /boot | Total: 0.99GB | Avail: 0.74GB (74.7% Free)
+  
+3. VOLUME GROUPS (LVM):
+   - Total VGs Found: 2
+      - VG Name: rhel | Free Space: 0G (0.0% Free)
+      - VG Name: vg_pool | Free Space: 3.99G (66.6% Free)
+      
+4. LAST REBOOT TIME:
+   - System Booted On: 2025-12-18 11:46:36 EST
+
+5. RUNNING SERVICES:
+   - Total Active (Running) Services: 39
+   - List of Running Services:
+          * accounts-daemon.service
+          * alsa-state.service
+          * atd.service
+          * auditd.service
+          * avahi-daemon.service
+          * chronyd.service
+          * colord.service
+          * crond.service
+          * cups.service
+          * dbus.service
+          * firewalld.service
+          * gdm.service
+          * gssproxy.service
+          * irqbalance.service
+          * ksmtuned.service
+          * libstoragemgmt.service
+          * libvirtd.service
+          * mcelog.service
+          * ModemManager.service
+          * NetworkManager.service
+          * packagekit.service
+          * polkit.service
+          * rhsmcertd.service
+          * rpcbind.service
+          * rsyslog.service
+          * rtkit-daemon.service
+          * smartd.service
+          * sshd.service
+          * sssd.service
+          * systemd-journald.service
+          * systemd-logind.service
+          * systemd-machined.service
+          * systemd-udevd.service
+          * tuned.service
+          * udisks2.service
+          * upower.service
+          * user@1000.service
+          * user@42.service
+          * wpa_supplicant.service
+     
+
+6. PERFORMANCE UTILIZATION:
+    - Current CPU Utilization (Load Avg): 1.89
+    - Current Memory Utilization: 27.38%
+    - Notice: A System Load higher than 4 (Total Cores) indicates CPU saturation.
+
+------------------------------------------------------------
+

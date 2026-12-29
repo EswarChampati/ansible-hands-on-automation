@@ -1,0 +1,42 @@
+--- 
+ - name: play one for the creating the dynamic inventory
+   hosts: localhost
+   gather_facts: no 
+   tasks: 
+      - name: check Ip address is ip6 or ip4 
+        ansible.builtin.assert:
+          that: 
+            - ip_addr is match('^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$')
+          fail_msg: "ip_addr - {{ip_addr}} is out of scope" 
+          success_msg: "ip_addr passed the test "
+
+      - name: check the add size is defined or not 
+        ansible.builtin.assert: 
+            that: 
+              - add_size is defined 
+              - add_size | trim | length > 0 
+            fail_msg: "add_size is not defiend defined"
+            success_msg: "add_size is defined "
+
+      - name: Add hosts to the dynamic inventory
+        ansible.builtin.add_host: 
+           ansible_user: ansible
+           name: "{{ip_addr}}"
+           group: linux
+      
+
+
+ - name: Second play for the check the disk usage 
+   hosts: linux
+   gather_facts: no 
+   vars_files: 
+     - ../../group_vars/all.yml
+     - ../../group_vars/vault.yml
+  #  vars: 
+  #     - snow_user: "{{lookup('env','MY_SNOW_USER')}}"
+  #     - snow_pass: "{{ lookup('env','MY_SNOW_PASS') }}"
+  #  tasks: 
+  #     - include_role: 
+  #        name: "logical_volume_role"
+   roles: 
+        - logical_volume_role

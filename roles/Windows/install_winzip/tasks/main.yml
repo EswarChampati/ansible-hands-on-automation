@@ -1,0 +1,60 @@
+---
+- name: Install WinZip and update ServiceNow
+  block:
+
+    - name: Path we need to install the WInzip 
+      ansible.windows.win_file:
+        path: "C:\\Windows\\Temp"
+        state: directory
+
+    - name: download winzip msi
+      ansible.windows.win_get_url:
+        url: "{{winzip_url}}"
+        dest: "{{winzip_path}}"
+
+    - name: Install winzip silently
+      ansible.windows.win_package:
+        path: "{{winzip_path}}"
+        state: present
+        arguments: "/qn /norestart"
+      register: winzip_install
+
+    - name: print success message
+      ansible.builtin.debug:
+        msg: "WinZip installed successfully"
+      when: winzip_install is succeeded
+
+
+    - name: Notify SNOW that success we installed successfully
+      ansible.builtin.include_tasks: 
+         file: '../{{snow_path}}'
+        #  apply: 
+        #    delegate_to: localhost
+      vars:
+         ansible_connection: local
+         snow_notes: "Successfully installed of the winzip on {{inventory_hostname}}"
+      when: winzip_install is succeeded
+
+
+  rescue:
+
+    - name: installation failed log to debug 
+      ansible.builtin.debug:
+        msg: "Winzip instalation failed"
+
+
+    - name: Notify SNOW that winzip isntall failure 
+      ansible.builtin.include_tasks: 
+         file: '../{{snow_path}}'
+        #  apply: 
+        #     delegate_to: localhost
+      vars: 
+         ansible_connection: local
+         snow_notes: "winzip installation failed on {{inventory_hostname}}"
+
+  always:
+
+    - name: clean up activity 
+      ansible.windows.win_file:
+        path: "{{winzip_path}}"
+        state: absent

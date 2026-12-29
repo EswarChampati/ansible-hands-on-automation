@@ -1,0 +1,175 @@
+---
+
+#######################################################################
+# Use Case Name : Linux - Volume Group Capacity Details
+#
+# Purpose:
+#   To retrieve the total and available storage capacity of all
+#   configured Linux LVM volume groups (VGs) and report the extracted
+#   volume group details through ServiceNow worknotes.
+#
+# Use Case Flow:
+#   1. Execute the playbook against Target_Host.
+#   2. Load the common and secret variable files.
+#   3. Verify connectivity with the target Linux server.
+#   4. If the connection fails:
+#        - Update ServiceNow worknotes with the connection failure.
+#        - Fail the play.
+#   5. If the connection succeeds:
+#        - Execute the Linux vgs command with privilege escalation.
+#        - Register the command output in vgs_info.
+#   6. Extract the volume group information from the command output.
+#   7. Skip the first output line containing the column headers.
+#   8. Store the remaining output lines in vgs_details.
+#   9. Loop through each volume group entry.
+#  10. Split each entry into individual fields.
+#  11. Extract the required fields:
+#        - Volume group name.
+#        - Total volume group capacity.
+#        - Available/free volume group capacity.
+#  12. Store the extracted information in parsed_vgs.
+#  13. Update ServiceNow worknotes with the parsed volume group
+#      information.
+#  14. If any task inside the volume group information block fails:
+#        - Execute the rescue block.
+#        - Display an error message.
+#
+# Mandatory Inputs:
+#   Target_Host:
+#     Inventory host or group representing the target Linux server.
+#
+# Internal Variables:
+#   vgs_info:
+#     Registered output of the vgs command.
+#
+#   vgs_details:
+#     Stores the volume group output lines after excluding the
+#     first header line.
+#
+#   parts:
+#     Temporary variable that splits an individual volume group
+#     output line into separate fields.
+#
+#   parsed_vgs:
+#     Stores the extracted volume group information as a list
+#     of dictionaries.
+#
+#     Each dictionary contains:
+#       vg_name:
+#         Volume group name.
+#
+#       total_space:
+#         Total volume group capacity extracted from field index 5.
+#
+#       free_space:
+#         Available volume group capacity extracted from field index 6.
+#
+# Storage Discovery:
+#   Command       : vgs
+#   Execution     : Target Linux server
+#   Privilege     : become: true
+#   Output Format : Volume group information in tabular format
+#
+# Extracted Information:
+#   - Volume group name.
+#   - Total capacity.
+#   - Available/free capacity.
+#
+# ServiceNow Integration:
+#   - Reports target server connection failure.
+#   - Reports parsed volume group details after successful discovery.
+#   - ServiceNow tasks are delegated to localhost.
+#
+# Technical Components:
+#   - ansible.builtin.wait_for_connection
+#   - ansible.builtin.command
+#   - ansible.builtin.set_fact
+#   - ansible.builtin.include_tasks
+#   - ansible.builtin.fail
+#   - ansible.builtin.debug
+#   - block / rescue
+#   - Linux LVM utilities
+#   - vgs command
+#   - Jinja2 split filter
+#   - List and dictionary manipulation
+#   - Privilege escalation
+#   - ServiceNow REST API integration
+#
+# Output:
+#   parsed_vgs:
+#     List containing the extracted volume group names,
+#     total capacities and available capacities.
+#
+# Important:
+#   - This playbook only retrieves volume group information.
+#   - It does not create, extend, reduce or remove volume groups.
+#   - Capacity values are extracted in the units displayed by
+#     the vgs command's default output.
+#
+#######################################################################
+
+- name:  list full and available space capacity in all volume group 
+  hosts: Target_Host
+  # hosts: Linux_vm1
+  vars_files: 
+    - ../../group_vars/all.yml
+    - ../../group_vars/secrets.yml
+  gather_facts: false
+  tasks: 
+      - block:
+          - name: Check conection is happening or not 
+            ansible.builtin.wait_for_connection: 
+                delay: 5
+                timeout: 30
+        rescue: 
+          - name: update to snow that connection failed
+            ansible.builtin.include_tasks:
+              file: '{{snow_path}}'
+              apply:
+                delegate_to: localhost
+                become: false
+            vars: 
+              snow_notes: "Connection failed on the {{inventory_hostname}}"
+          
+          - name: Fail the play if connection dont happen
+            fail:
+              msg: "Failing the play cause we cant do connection"
+      
+      - block:
+          - name: check the info of the Vgs 
+            ansible.builtin.command: 
+                cmd: vgs
+            register: vgs_info
+            become: true
+
+          - name: extract the vgs 
+            ansible.builtin.set_fact: 
+              vgs_details: "{{vgs_info.stdout_lines[1:]}}"
+
+          # - debug: 
+          #      msg: "{{vgs_details}}"
+
+          - name: extract the exact fields 
+            ansible.builtin.set_fact: 
+              parsed_vgs: "{{ parsed_vgs | default([]) + [ {'vg_name': parts[0], 'total_space': parts[5], 'free_space': parts[6]}] }}"
+            vars: 
+              parts: "{{item.split()}}"   
+            loop: "{{vgs_details}}"
+
+          # - debug: 
+          #      msg: "{{parsed_vgs}}"
+
+          - name: Update to Snow regrading the VGS details 
+            ansible.builtin.include_tasks:
+              file: '{{snow_path}}'
+              apply: 
+                 delegate_to: localhost
+                 become: false
+            vars: 
+              snow_notes: "{{parsed_vgs}}"
+        
+
+        rescue:
+           - name: There is an error in the request sending or sudo password is wrong 
+             ansible.builtin.debug: 
+                msg: "There is an error in the request sending or sudo password is wrong "

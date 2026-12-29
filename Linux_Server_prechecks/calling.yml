@@ -1,0 +1,113 @@
+---
+- name: Filtering Ip and add host 
+  hosts: localhost
+  gather_facts: false 
+  become: false 
+  tags: always
+  vars: 
+    report_path: "/tmp/assessment3_rollno_ChampatiEswar_report.txt"
+    ipv4_regex: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'
+  tasks: 
+      
+
+    - name: Create IPv4 List using Regex Match
+      set_fact:
+        ipv4_list: "{{ cmdb_ips |from_json | select('match', ipv4_regex) | list }}"
+
+    - name: Create IPv6 List (Everything that did NOT match the IPv4 regex)
+      set_fact:
+        ipv6_list: "{{ cmdb_ips | from_json |reject('match', ipv4_regex) | list }}"
+    
+    # - debug: 
+    #      msg: "{{ipv4_list}}"
+
+    # - debug: 
+    #      msg: "{{ipv6_list}}"
+
+    - name: Initialize Global Header
+      ansible.builtin.copy:
+        dest: "{{ report_path }}"
+        content: |+
+          ============================================================
+          GLOBAL SYSTEM AUDIT REPORT
+          Generated on (IST): {{ lookup('pipe', 'TZ=Asia/Kolkata date "+%Y-%m-%d %H:%M:%S"') }}
+          ============================================================
+
+    - name: 2. Add IPv6 Incompatibility Notice (Only if IPv6 found)
+      ansible.builtin.lineinfile:
+        path: "{{ report_path }}"
+        insertafter: EOF
+        line: |
+          
+          ############################################################
+          SECTION: INCOMPATIBILITY NOTICE (IPv6)
+          The following hosts were skipped (AWX Unsupported):
+          {% for ip in ipv6_list %}
+          - {{ ip }}
+          {% endfor %}
+          ############################################################
+      when: ipv6_list | length > 0
+      
+    - name: Add valid IPv4 hosts to dynamic group
+      add_host:
+        name: "{{ item }}"
+        groups: audited_servers
+      loop: "{{ ipv4_list }}"
+    
+
+- name:  Automated Linux Infrastructure Audit
+  hosts: audited_servers
+  serial: 1
+  become: false 
+  gather_facts: no  
+  vars:
+    report_path: "/tmp/assessment3_rollno_ChampatiEswar_report.txt"
+  tasks:
+    - name: Execute Linux Server Audit Role
+      ansible.builtin.include_role:
+        name: linux_servers_audit
+      tags: always
+
+
+- name: Finalize Audit in ServiceNow
+  hosts: localhost
+  gather_facts: false
+  become: false 
+  vars:
+    report_path: "/tmp/assessment3_rollno_ChampatiEswar_report.txt"
+    snow_user: "{{Username_SNOW}}"
+    snow_pass: "{{Password_SNOW}}"
+    # snow_user: "{{lookup('env','MY_SNOW_USER')}}"
+    # snow_pass: "{{ lookup('env','MY_SNOW_PASS') }}"
+    ctask_sysid: "********************"
+    snow_url: "{{url}}}/{{ctask_sysid}}"
+  vars_files:
+    - ./secrets.yml
+  tags: always  
+  tasks:
+    - name: Read finalized report content
+      ansible.builtin.slurp:
+        src: "{{ report_path }}"
+      register: final_report
+
+    - name: Update ServiceNow with Single Work Note
+      ansible.builtin.uri:
+        url: "{{ snow_url }}"
+        user: "{{ snow_user }}"
+        password: "{{ snow_pass }}"
+        method: put
+        force_basic_auth: yes
+        validate_certs: no
+        body_format: json
+        status_code: 200    
+        body:
+          work_notes: |
+            assessment3_rollno_ChampatiEswar
+            Infrastructure Audit Complete.
+            Summary of Audit Results:
+            {{ final_report.content | b64decode }}
+      register: snow_update
+      retries: 3
+      delay: 5
+      until: snow_update.status == 200
+  

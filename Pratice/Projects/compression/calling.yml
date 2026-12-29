@@ -1,0 +1,96 @@
+
+- name: Add Linux host dynamically
+  hosts: localhost
+  gather_facts: no
+
+  tasks: 
+    - block: 
+      - name: Include the pre checks
+        ansible.builtin.import_tasks: 
+          file: pre_checks.yml
+      rescue: 
+          - name: lets see where the error is 
+            debug:
+                msg: "Failed during the pre checks {{ansible_failed_result.msg}}"
+            
+          - meta: end_play
+          
+    - name: Add the Linux host dynamically 
+      ansible.builtin.add_host: 
+         name: "{{ip_addr}}"
+         group: Linux
+      no_log: true
+      
+
+- name: Linux compression
+  hosts: Linux
+  gather_facts: no 
+  vars_files: 
+    - './../../group_vars/all.yml'
+    - './../../group_vars/vault.yml'
+  tasks: 
+      - block: 
+          - name: Check conection is happening or not 
+            ansible.builtin.wait_for_connection: 
+               delay: 5
+               timeout: 30
+        rescue: 
+          - name: Update to snow that conection is not happening 
+            ansible.builtin.include_tasks: 
+              file: './../../common/snow.yml'
+              apply: 
+                 delegate_to: localhost
+            vars: 
+              snow_notes: "Connection Failed on VM - {{ inventory_hostname }} and the reason is {{ansible_failed_result.msg}}"
+          
+          - name: Fail the play  cause connection not established 
+            ansible.builtin.fail: 
+                msg: "Connection fail so fail the task"
+
+      - block: 
+          - name: Check Disk Usage
+            ansible.builtin.include_tasks: check_disk_space.yml
+          
+                
+          - block: 
+              - name: update to snow that threshold is not crossed
+                ansible.builtin.include_tasks: 
+                  file: './../../common/snow.yml'
+                  apply:
+                    delegate_to: localhost
+                vars: 
+                  snow_notes: "System Healthy" 
+          
+              - meta: end_play
+            
+            when: (current_usage | int) < (threshold | int)
+          
+
+          - name: Remediation process 
+            ansible.builtin.include_tasks: 
+                 file: './remediation.yml'
+              
+          - name: Check Disk Usage
+            ansible.builtin.include_tasks: check_disk_space.yml
+
+          - name: Update to snow based on the disk utilization is less than threshold or not 
+            ansible.builtin.include_tasks: 
+                file: './../../common/snow.yml'
+                apply: 
+                  delegate_to: localhost
+            vars: 
+              snow_notes: >-
+                  {% if current_usage < threshold %}
+                      Remediation Successful
+                  {% else %}
+                      Escalation Required
+                  {% endif %}       
+
+        rescue: 
+          - name: Update to snow compression failed 
+            ansible.builtin.include_tasks: 
+                file: './../../common/snow.yml' 
+                apply:
+                   delegate_to: localhost            
+            vars: 
+              snow_notes: "Failed During the process"

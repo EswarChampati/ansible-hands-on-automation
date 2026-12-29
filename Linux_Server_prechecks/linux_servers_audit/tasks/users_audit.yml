@@ -1,0 +1,54 @@
+---
+- name: Fetch all local users using getent
+  ansible.builtin.getent:
+    database: passwd
+
+# getent_passwd:
+#   root:
+#     - x
+#     - 0
+#     - 0
+#     - root
+#     - /root
+#     - /bin/bash
+#   john:
+#     - x
+#     - 1001
+#     - 1001
+#     - John Doe
+#     - /home/john
+#     - /bin/bash
+# Before dict2items
+# getent_passwd:
+#   root:  [x, 0, 0, root, /root, /bin/bash]
+#   john:  [x, 1001, 1001, John, /home/john, /bin/bash]
+# After dict2items
+# - key: root
+#   value: [x, 0, 0, root, /root, /bin/bash]
+# - key: john
+#   value: [x, 1001, 1001, John, /home/john, /bin/bash]
+
+
+- name: Categorize Normal Users via Regex
+  ansible.builtin.set_fact:
+    normal_users_list: >-
+      {{ getent_passwd | dict2items 
+        | selectattr('value.1', 'match', '^(1[0-9]{3}|[2-9][0-9]{3}|[1-9][0-9]{4,})$') 
+        | map(attribute='key') | list }}
+
+- name: Finalize User Counts
+  ansible.builtin.set_fact:
+    total_user_count: "{{ getent_passwd | length }}"
+    normal_user_count: "{{ (normal_users_list | length) - 1}}" #nobody:x:65534:65534:Kernel Overflow
+    system_user_count: "{{ (getent_passwd | length | int) - (normal_users_list | length | int) +1 }}"
+
+- name: Append User Audit to Report
+  ansible.builtin.lineinfile:
+    path: "{{ report_path }}"
+    insertafter: EOF
+    line: |
+      1. LOCAL USERS:
+        - Total Local Accounts Found: {{ total_user_count }}
+        - Normal Users (UID >= 1000): {{ normal_user_count }}
+        - System Users (UID < 1000): {{ system_user_count }}
+  delegate_to: localhost

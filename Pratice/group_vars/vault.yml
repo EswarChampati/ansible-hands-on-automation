@@ -1,0 +1,8 @@
+# ServiceNow password
+Password_SNOW: "********"
+
+# Windows Administrator password
+windows_admin_pass: "********"
+
+# Docker PostgreSQL database password
+db_pass: "********"

@@ -1,0 +1,111 @@
+  - block:
+    
+    - name: install library to deal with postgres with the python 
+      ansible.builtin.apt: 
+            name: python3-psycopg2
+            state: present 
+            update_cache: yes
+      become: true
+
+    - name: get the Postgres iamge 
+      community.docker.docker_image:
+          name: "{{image_name}}"
+          source: pull 
+          state: present 
+
+    - name: Create the volume for persistent data
+      community.docker.docker_volume: 
+          name: "{{volume_name}}"
+          state: present
+
+    - name: start the container with volume attached
+      community.docker.docker_container:
+          name: "{{container_name}}"
+          image: "{{image_name}}"
+          state: started
+          ports:
+              - "5432:5432"
+          volumes:
+            - "{{volume_name}}:/var/lib/postgres/data"
+          env:
+              POSTGRES_USER: "{{ db_user }}"
+              POSTGRES_PASSWORD: "{{ db_pass }}"
+              POSTGRES_DB: "{{ db_name }}"
+              
+    - name: wait for the container to start 
+      ansible.builtin.wait_for:
+          port: 5432
+          delay: 5
+
+    - block: 
+        - name: Create the Employye table in the postgres container 
+          community.postgresql.postgresql_query: 
+                  login_db: "{{db_name}}"
+                  login_user: "{{db_user}}"
+                  login_password: "{{ db_pass }}"
+                  login_host: localhost
+                  query: "CREATE TABLE IF NOT EXISTS employees (id SERIAL PRIMARY KEY, name TEXT, role TEXT);"
+        
+        - name: Insert dummy data
+          community.postgresql.postgresql_query:
+            db: "{{ db_name }}"
+            login_user: "{{ db_user }}"
+            login_password: "{{ db_pass }}"
+            login_host: localhost
+            query: "INSERT INTO employees (name, role) VALUES ('Eswar', 'SR2'), ('Someone', 'D');"
+
+        - name: STOP the container (Simulate Crash)
+          community.docker.docker_container:
+            name: "{{ container_name }}"
+            state: stopped
+
+        - name: START the container (Simulate Recovery)
+          community.docker.docker_container:
+            name: "{{ container_name }}"
+            state: started
+
+        - name: check contents are inserted to the postgres database 
+          community.postgresql.postgresql_query: 
+              db: "{{ db_name }}"
+              login_user: "{{ db_user }}"
+              login_password: "{{ db_pass }}"
+              login_host: localhost
+              query: "SELECT * FROM employees;"
+          register: query_output
+
+        - debug: 
+            msg: "{{query_output.query_result}}"
+
+        
+        - name: Stop the container 
+          community.docker.docker_container: 
+              name: "{{container_name}}"
+              state: stopped
+            
+        - name: Update to snow 
+          ansible.builtin.include_tasks: 
+              file: "./../../../../common/snow.yml"
+              apply: 
+                  delegate_to: localhost
+          vars: 
+              snow_notes: "Done with the operation Docker and postgres with volumes "
+      rescue: 
+        - name: Update to snow regrading the postgres 
+          ansible.builtin.include_tasks: 
+              file: './../../../../common/snow.yml'
+              apply: 
+                delegate_to: localhost
+          vars: 
+              snow_notes: "Error regarding hte postgres database- {{ansible_failed_result.msg}}"
+
+        - meta: end_play
+    rescue: 
+      - name: Update to snow error regrading hte container
+        ansible.builtin.include_tasks: 
+            file: './../../../../common/snow.yml'
+            apply:  
+              delegate_to: localhost
+        vars: 
+          snow_notes: "Error regrading hte container logic"   
+
+      - meta: end_play

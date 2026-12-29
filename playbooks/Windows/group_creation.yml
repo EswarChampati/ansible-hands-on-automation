@@ -1,0 +1,246 @@
+--- 
+
+#######################################################################
+# USE CASE NAME:
+# Automated Windows Local Security Group Creation with ServiceNow
+# Worknotes Update
+#
+# PURPOSE:
+# This use case automates the creation of a local security group on
+# a target Windows server using Ansible over WinRM.
+#
+# It validates Windows server connectivity, verifies the group_name
+# input, checks whether the requested local group already exists,
+# creates the group if it does not exist, and directly updates the
+# corresponding ServiceNow worknotes with the execution status.
+#
+# ---------------------------------------------------------------------
+# USE CASE FLOW:
+#
+# 1. TARGET SERVER IDENTIFICATION:
+#    - Identifies the target Windows server through the
+#      'windows_host_admin' inventory group.
+#    - Loads common configuration and ServiceNow credentials.
+#
+# 2. WINDOWS SERVER CONNECTIVITY CHECK:
+#    - Establishes connectivity with the target Windows server.
+#    - Uses wait_for_connection to validate WinRM connectivity.
+#    - Initial delay: 5 seconds.
+#    - Connection timeout: 60 seconds.
+#
+# 3. CONNECTIVITY FAILURE HANDLING:
+#    - Executes the rescue block if connectivity validation fails.
+#    - Invokes the common ServiceNow worknotes task.
+#    - Updates ServiceNow with the target hostname and connectivity
+#      failure notification.
+#    - Explicitly fails the playbook execution.
+#
+# 4. GROUP NAME VALIDATION:
+#    - Receives the Windows local group name through group_name.
+#    - Checks whether group_name is defined.
+#    - Validates that the supplied group name is not empty.
+#    - If validation fails:
+#        * Updates ServiceNow with the invalid input notification.
+#        * Explicitly fails the playbook.
+#
+# 5. EXISTING GROUP VALIDATION:
+#    - Executes the ansible.windows.win_group module in check mode.
+#    - Checks whether the specified local Windows group exists.
+#    - Registers the result in group_info.
+#    - Evaluates group_info.changed to identify whether creation
+#      would be required.
+#    - If the group already exists, explicitly fails the play.
+#
+# 6. WINDOWS GROUP CREATION:
+#    - Creates the requested local Windows security group.
+#    - Uses the ansible.windows.win_group module.
+#    - Sets state: present.
+#
+# 7. SUCCESS HANDLING:
+#    - Executes the ServiceNow notification task after successful
+#      group creation.
+#    - Updates ServiceNow worknotes with the group name and
+#      successful creation status.
+#
+# 8. FAILURE HANDLING:
+#    - Executes the rescue block if a task inside the group creation
+#      block fails.
+#    - Updates ServiceNow worknotes with the group name and
+#      group creation failure status.
+#
+# ---------------------------------------------------------------------
+# INPUT PARAMETERS:
+#
+# MANDATORY INPUTS:
+#
+# 1. group_name:
+#    - Name of the Windows local security group to be created.
+#    - Used for existence validation and group creation.
+#    - Received through the AWX survey input.
+#
+# 2. Target Windows Server:
+#    - Defined through the 'windows_host_admin' inventory group.
+#    - Identifies the server where the local group is created.
+#
+# 3. Windows Connection Configuration:
+#    - ansible_connection: winrm
+#    - ansible_winrm_transport: ntlm
+#    - ansible_port: 5985
+#    - Server certificate validation: Ignore.
+#
+# 4. ServiceNow Configuration:
+#    - Username_SNOW: ServiceNow authentication username.
+#    - Password_SNOW: ServiceNow authentication password.
+#    - snow_url: ServiceNow REST API endpoint.
+#    - ctask_sysid: ServiceNow task/incident sys_id.
+#
+# ---------------------------------------------------------------------
+# INTERNAL VARIABLES:
+#
+# group_name:
+#    - Stores the requested Windows local security group name.
+#
+# group_info:
+#    - Stores the result of the group existence check.
+#    - Used to determine whether the group already exists.
+#
+# snow_notes:
+#    - Contains group creation success, failure or input validation
+#      notification messages.
+#    - Passed to the common ServiceNow worknotes task.
+#
+# snow_path:
+#    - References the common ServiceNow worknotes task.
+#
+# ---------------------------------------------------------------------
+# OUTPUTS:
+#
+# SUCCESS:
+#    - Requested Windows local security group created successfully.
+#    - Group creation success message posted to ServiceNow worknotes.
+#
+# FAILURE:
+#    - Windows connectivity failure notification.
+#    - Invalid group name notification.
+#    - Existing group detection and failure message.
+#    - Group creation failure notification.
+#
+# ---------------------------------------------------------------------
+# SERVICENOW INTEGRATION:
+#
+# - Uses the shared common/snow.yml task.
+# - Integrates directly with ServiceNow through its REST API.
+# - Uses the ansible.builtin.uri module for HTTP communication.
+# - Updates the ServiceNow work_notes field using HTTP PUT.
+# - Sends group creation execution status and failure notifications.
+# - No iAutomate dependency.
+#
+# ---------------------------------------------------------------------
+# TECHNICAL COMPONENTS:
+#
+# - Automation Engine : Ansible
+# - Target OS         : Windows
+# - Connectivity      : WinRM
+# - Authentication    : NTLM
+# - Group Management  : ansible.windows.win_group
+# - Connectivity Test : wait_for_connection
+# - Input Validation  : ansible.builtin.assert
+# - Existence Check   : Ansible Check Mode
+# - ITSM Integration  : ServiceNow REST API
+# - Result Delivery   : ServiceNow Worknotes
+#
+#######################################################################
+
+  - name: Group creation in the windwos 
+    # hosts: Windows_VM1
+    hosts: windows_host_admin
+    gather_facts: no 
+    vars_files: 
+      - ../../group_vars/all.yml
+      - ../../group_vars/secrets.yml
+    vars:  
+        ansible_connection: winrm
+        ansible_winrm_transport: ntlm
+        ansible_port: 5985
+        ansible_winrm_server_certs_validation: ignore
+    tasks: 
+       - block: 
+            - name: check the connection is happening or not
+              ansible.builtin.wait_for_connection: 
+                  delay: 5
+                  timeout: 60
+
+         rescue:
+            - name: update to snow that connection cant able to established
+              ansible.builtin.include_tasks: 
+                 file: '{{snow_path}}'
+              vars: 
+                ansible_connection: local
+                snow_notes: "Connection failed for the linux VM -{{inventory_hostname}}"
+    
+
+            - name: Fail the play due to netowrk conection 
+              fail: 
+                 msg: " Cant able to conect to fail the play"
+
+       - block:
+          - name: check the group name is passed or not 
+            ansible.builtin.assert: 
+              that: 
+        
+                - group_name is defined
+                - group_name | trim | length > 0 
+              fail_msg : " group_name should be defined properly"
+              success_msg: "group_name passed the test"
+          
+         rescue: 
+           - name: update to snow that group_name is not passed | passed properly 
+             ansible.builtin.include_tasks: 
+               file: '{{snow_path}}'
+             vars: 
+               snow_notes: "Group_name is not passed properly"
+               ansible_connection: local
+                
+           - name: fail the play cause group_name is not passed properly 
+             ansible.builtin.fail:
+                msg: " failing the play cause group_name is not passed properly"
+
+       - name: check hte group exist or not 
+         ansible.windows.win_group:
+            name: "{{group_name}}"
+          
+         check_mode: yes
+         register: group_info 
+
+      #  - debug: 
+      #      msg: "{{ group_info }}" 
+      #      # group_info.changed == true group created else not created 
+       - name: fail the play when group exists already
+         fail: 
+           msg: "{{ group_name }} group already exists "
+         when: not group_info.changed 
+        
+
+       - block: 
+           - name: Create the group 
+             ansible.windows.win_group: 
+                name: "{{group_name}}"
+                state: present
+                #  description: "New group description"
+
+           - name: update to service now that group creation successful
+             ansible.builtin.include_tasks: 
+               file: '{{snow_path}}'
+             vars: 
+               snow_notes: "{{group_name}} created successfully"
+               ansible_connection: local
+
+         rescue: 
+           - name: update to service now that group creation failed
+             ansible.builtin.include_tasks: 
+               file: '{{snow_path}}'
+             vars: 
+               snow_notes: "{{group_name}}- group creation failed "
+               ansible_connection: local
+
+
