@@ -1183,4 +1183,4 @@ The practice projects extend these foundations into end-to-end workflows:
 
 Together, these use cases demonstrate how Ansible can support day-to-day administration as well as larger infrastructure operations, configuration management, security, and automated remediation.
 
-**note:** This is a training and implementation portfolio.
+**note:** This is a hands on and implementation portfolio.
